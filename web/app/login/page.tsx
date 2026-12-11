@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { login } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/client";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
 import { Logo } from "@/components/shell";
 
@@ -30,7 +31,12 @@ function LoginForm() {
           qc.setQueryData(["me"], me);
           router.replace(target);
         } catch (err) {
-          setError(err);
+          // docs/api.md: 5 failed logins/min per IP and per username -> 429 with Retry-After.
+          if (err instanceof ApiError && err.status === 429) {
+            setError(new Error(`Too many attempts. Wait ${err.retryAfter ?? 60} s and try again.`));
+          } else {
+            setError(err);
+          }
           setBusy(false);
         }
       }}

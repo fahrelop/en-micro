@@ -17,6 +17,11 @@ class HttpError extends Error {
     super(message);
   }
 }
+class RateLimited extends Error {
+  constructor(public seconds: number) {
+    super("too many failed logins; try again later");
+  }
+}
 const bad = (m: string) => new HttpError(400, "bad_request", m);
 const notFound = (what: string) => new HttpError(404, "not_found", `${what} not found`);
 const conflict = (code: string, m: string) => new HttpError(409, code, m);
@@ -119,6 +124,27 @@ function match(pattern: string, path: string): string[] | null {
 
 const PUBLIC = new Set(["/health", "/auth/login"]);
 
+// Mirrors the controller's CSRF guard (docs/api.md): writes with a body must be JSON or multipart,
+// and requests the browser marks cross-site are refused.
+function csrfRejected(req: Request) {
+  if (!["POST", "PUT", "DELETE"].includes(req.method)) return false;
+  if (req.headers.get("sec-fetch-site") === "cross-site") return true;
+  const len = req.headers.get("content-length");
+  const hasBody = req.body !== null && len !== "0";
+  if (!hasBody) return false;
+  const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+  return !(ct.startsWith("application/json") || ct.startsWith("multipart/form-data"));
+}
+
+// Mirrors the login limit: 5 failed logins per minute per username -> 429 + Retry-After.
+const LOGIN_LIMIT = 5;
+function loginBlocked(st: MockStore, username: string): number {
+  const now = st.now();
+  const fails = (st.loginFails.get(username) ?? []).filter((t) => now - t < 60_000);
+  st.loginFails.set(username, fails);
+  return fails.length >= LOGIN_LIMIT ? Math.ceil((fails[0] + 60_000 - now) / 1000) : 0;
+}
+
 export async function handle(req: Request, st: MockStore = getStore()): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/v1/, "") || "/";
@@ -129,10 +155,13 @@ export async function handle(req: Request, st: MockStore = getStore()): Promise<
     methodMatched = true;
     if (method !== req.method) continue;
     try {
+      if (csrfRejected(req)) throw new HttpError(403, "forbidden", "writes must be application/json or multipart/form-data");
       if (!PUBLIC.has(path) && !authed(req, st)) throw new HttpError(401, "unauthorized", "login required");
       st.tick();
       return await h({ req, url, st, parts });
     } catch (e) {
+      if (e instanceof RateLimited)
+        return json({ error: { code: "rate_limited", message: e.message } }, 429, undefined, { "Retry-After": String(e.seconds) });
       if (e instanceof HttpError) return json({ error: { code: e.code, message: e.message } }, e.status);
       return json({ error: { code: "internal", message: e instanceof Error ? e.message : String(e) } }, 500);
     }
@@ -145,7 +174,13 @@ export async function handle(req: Request, st: MockStore = getStore()): Promise<
 route("GET", "/health", () => json({ status: "ok", version: "0.1.0-mock", db: "ok", s3: "ok" }, 200, S.Health));
 route("POST", "/auth/login", async ({ req, st }) => {
   const b = await body(req);
-  if (str(b.username) !== USER || str(b.password) !== PASS) throw new HttpError(401, "unauthorized", "wrong username or password");
+  const username = str(b.username);
+  const wait = loginBlocked(st, username);
+  if (wait > 0) throw new RateLimited(wait);
+  if (username !== USER || str(b.password) !== PASS) {
+    st.loginFails.get(username)!.push(st.now());
+    throw new HttpError(401, "unauthorized", "wrong username or password");
+  }
   const sid = `mock-${hex(st.rng, 32)}`;
   st.sessions.add(sid);
   return json({ user: { username: USER } }, 200, S.Me, {
@@ -374,9 +409,9 @@ route("GET", "/wordpress/summary", ({ st }) => {
 });
 route("GET", "/wordpress/export.csv", ({ st, url }) => {
   const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const lines = ["host,verdict,version,components,ip,server,first_seen,last_seen,campaign_id"];
+  const lines = ["host,verdict,version,components,ip,server,first_seen,last_seen"];
   for (const w of wpFilter(st, url)) {
-    lines.push([w.host, w.verdict, w.version ?? "", w.components.join(" "), w.ip ?? "", w.server ?? "", w.first_seen, w.last_seen, w.campaign_id].map(esc).join(","));
+    lines.push([w.host, w.verdict, w.version ?? "", w.components.join(" "), w.ip ?? "", w.server ?? "", w.first_seen, w.last_seen].map(esc).join(","));
   }
   return new Response(lines.join("\n") + "\n", {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="wordpress.csv"' },

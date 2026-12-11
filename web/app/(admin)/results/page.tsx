@@ -156,6 +156,46 @@ function ResultDetail({ r, campaignName }: { r: ScanResult; campaignName: string
       </section>
 
       <section>
+        <h3 className="mb-2 font-semibold text-slate-800">TLS certificate</h3>
+        {!r.tls ? (
+          <p className="text-slate-500">{r.final_url?.startsWith("http://") ? "Plain HTTP, no certificate." : "Not recorded."}</p>
+        ) : (
+          <KV
+            rows={[
+              [
+                "Validity",
+                r.tls.valid ? (
+                  <Badge key="v" tone="green">
+                    valid
+                  </Badge>
+                ) : (
+                  <Badge key="v" tone="red">
+                    {humanize(r.tls.problem ?? "invalid")}
+                  </Badge>
+                ),
+              ],
+              ["Version", r.tls.version ?? "—"],
+              ["Subject", <Mono key="s">{r.tls.subject ?? "—"}</Mono>],
+              ["Issuer", r.tls.issuer ?? "—"],
+              ["Expires", dateTime(r.tls.not_after)],
+              [
+                "SANs",
+                r.tls.sans.length ? (
+                  <Mono key="sans" className="break-all">
+                    {r.tls.sans.slice(0, 8).join(", ")}
+                    {r.tls.sans.length > 8 ? ` +${r.tls.sans.length - 8}` : ""}
+                  </Mono>
+                ) : (
+                  "—"
+                ),
+              ],
+            ]}
+          />
+        )}
+        <p className="mt-2 text-xs text-slate-500">Certificates aren’t verified while scanning, so sites with broken TLS are still fingerprinted.</p>
+      </section>
+
+      <section>
         <h3 className="mb-2 font-semibold text-slate-800">WordPress</h3>
         {!r.wordpress ? (
           <p className="text-slate-500">Not analysed (no HTTP response).</p>

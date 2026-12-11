@@ -204,9 +204,10 @@ export function Dialog({ open, onClose, title, children, footer, wide }: { open:
     if (!open && d.open) d.close();
   }, [open]);
   return (
+    // No onClose on <dialog>: it also fires when we close it programmatically (open -> false),
+    // which would run the caller's cancel logic after a successful submit. Escape goes through onCancel.
     <dialog
       ref={ref}
-      onClose={onClose}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

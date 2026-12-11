@@ -93,6 +93,12 @@ function CampaignsInner() {
           setCreating(false);
           if (preselect) router.replace("/campaigns");
         }}
+        onCreated={(id) => {
+          // Navigate straight to the new campaign; going through onClose would also
+          // replace the URL with /campaigns (when opened via ?new=) and cancel this push.
+          setCreating(false);
+          router.push(`/campaigns/${id}`);
+        }}
       />
     </>
   );
@@ -106,8 +112,17 @@ export default function CampaignsPage() {
   );
 }
 
-function NewCampaignDialog({ open, onClose, preselect }: { open: boolean; onClose: () => void; preselect: string | null }) {
-  const router = useRouter();
+function NewCampaignDialog({
+  open,
+  onClose,
+  onCreated,
+  preselect,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+  preselect: string | null;
+}) {
   const toast = useToast();
   const ready = useDatasets({ status: "ready" });
   const [name, setName] = useState("");
@@ -123,8 +138,7 @@ function NewCampaignDialog({ open, onClose, preselect }: { open: boolean; onClos
     [["campaigns"], ["stats"]],
     (c) => {
       toast(`Campaign “${c.name}” queued`);
-      onClose();
-      router.push(`/campaigns/${c.id}`);
+      onCreated(c.id);
     },
   );
   const total = ready.items.filter((d) => picked.includes(d.id)).reduce((s, d) => s + d.domains, 0);

@@ -11,6 +11,8 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    /** Seconds from a Retry-After header (429 rate_limited), if any. */
+    public retryAfter: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -38,7 +40,7 @@ type Options<T> = {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   query?: Query;
   body?: unknown; // JSON-encoded unless FormData
-  schema?: z.ZodType<T>;
+  schema?: z.ZodType<T, z.ZodTypeDef, unknown>;
   fetchImpl?: typeof fetch;
 };
 
@@ -68,7 +70,8 @@ export async function api<T = unknown>(path: string, opts: Options<T> = {}): Pro
       /* non-JSON error body */
     }
     if (res.status === 401 && !path.startsWith("/auth/") && onUnauthorized) onUnauthorized();
-    throw new ApiError(res.status, code, message);
+    const ra = Number(res.headers.get("Retry-After"));
+    throw new ApiError(res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null);
   }
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json();

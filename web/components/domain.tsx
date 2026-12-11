@@ -64,6 +64,7 @@ export function DataTable<T>({
   onMore,
   loadingMore,
   onRowClick,
+  rowClassName,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -75,6 +76,7 @@ export function DataTable<T>({
   onMore?: () => void;
   loadingMore?: boolean;
   onRowClick?: (r: T) => void;
+  rowClassName?: (r: T) => string | undefined;
 }) {
   return (
     <div>
@@ -95,7 +97,7 @@ export function DataTable<T>({
               <tr
                 key={rowKey(r)}
                 onClick={onRowClick ? () => onRowClick(r) : undefined}
-                className={cx("border-b border-slate-100 last:border-0", onRowClick && "cursor-pointer hover:bg-slate-50")}
+                className={cx("border-b border-slate-100 last:border-0", onRowClick && "cursor-pointer hover:bg-slate-50", rowClassName?.(r))}
               >
                 {columns.map((c, i) => (
                   <td key={i} className={cx("px-4 py-2.5 align-middle", c.align === "right" && "whitespace-nowrap text-right tabular-nums", c.className)}>

@@ -7,7 +7,7 @@ import {
   Badge, Button, Card, Checkbox, ConfirmDialog, Dialog, ErrorNote, Field, Input, PageHeader, Progress, Select, Stat, useToast,
 } from "@/components/ui";
 import { DataTable, Mono, OnlineBadge, StatusBadge } from "@/components/domain";
-import { ago, rate, usd } from "@/lib/format";
+import { ago, dateTime, rate, usd } from "@/lib/format";
 
 const FLEET_KEYS = [keys.fleet, keys.agents, keys.stats];
 
@@ -54,6 +54,7 @@ function FleetView({ f }: { f: Fleet }) {
 
   const over = f.cost.projected_month_usd > f.cost.budget_monthly_usd;
   const online = f.droplets.filter((d) => d.agent?.online).length;
+  const stuck = f.droplets.filter((d) => d.agent_stuck);
 
   return (
     <>
@@ -75,6 +76,26 @@ function FleetView({ f }: { f: Fleet }) {
           </>
         }
       />
+
+      {f.error && <ErrorNote error={`DigitalOcean: ${f.error}`} className="mb-4" />}
+      {f.autoscale.last_error && (
+        <div role="alert" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <strong>Autoscale is failing:</strong> {f.autoscale.last_error}
+          <span className="text-amber-800">
+            {f.autoscale.last_error_at && ` (since ${ago(f.autoscale.last_error_at)})`}
+            {f.autoscale.next_attempt_at && `. Next attempt ${dateTime(f.autoscale.next_attempt_at)}.`}
+          </span>
+        </div>
+      )}
+      {stuck.length > 0 && (
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <strong>
+            {stuck.length} droplet{stuck.length === 1 ? "" : "s"} without a working agent
+          </strong>{" "}
+          (older than 10 minutes and the agent is not online, so cloud-init failed or the agent died). Replace{" "}
+          {stuck.length === 1 ? "it" : "them"} from the table below.
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Cost / hour" value={usd(f.cost.hourly_usd)} sub={`${f.droplets.length} droplets · ${online} agents online`} />
@@ -104,6 +125,7 @@ function FleetView({ f }: { f: Fleet }) {
         <DataTable
           rows={f.droplets}
           rowKey={(d) => String(d.id)}
+          rowClassName={(d) => (d.agent_stuck ? "bg-red-50/60" : undefined)}
           empty="No droplets. Create some to start scanning."
           columns={[
             {
@@ -114,14 +136,26 @@ function FleetView({ f }: { f: Fleet }) {
                     {d.name.split(".")[0]}
                   </div>
                   <Mono className="text-slate-400">
-                    #{d.id} · {d.ip ?? "IP pending"}
+                    #{d.id} · {d.ip || "IP pending"}
                   </Mono>
                 </div>
               ),
             },
             { header: "Status", cell: (d) => <StatusBadge status={d.status} /> },
             { header: "Region / size", cell: (d) => <span className="text-slate-600">{d.region} · {d.size}</span> },
-            { header: "Agent", cell: (d) => (d.agent ? <OnlineBadge online={d.agent.online} /> : <span className="text-xs text-slate-400">waiting</span>) },
+            {
+              header: "Agent",
+              cell: (d) =>
+                d.agent_stuck ? (
+                  <Badge tone="red" dot>
+                    stuck
+                  </Badge>
+                ) : d.agent ? (
+                  <OnlineBadge online={d.agent.online} />
+                ) : (
+                  <span className="text-xs text-slate-400">waiting</span>
+                ),
+            },
             { header: "Hosts/s", align: "right", cell: (d) => (d.agent?.online ? rate(d.agent.hosts_per_second) : "—") },
             { header: "CPU", align: "right", cell: (d) => (d.agent?.online ? `${Math.round(d.agent.cpu_percent)}%` : "—") },
             { header: "Net rx", align: "right", cell: (d) => (d.agent?.online ? `${rate(d.agent.net_mbps.rx, 0)} Mbps` : "—") },
@@ -132,6 +166,11 @@ function FleetView({ f }: { f: Fleet }) {
               align: "right",
               cell: (d) => (
                 <div className="flex justify-end gap-1">
+                  {d.agent_stuck && (
+                    <Button size="sm" variant="danger" onClick={() => setAction({ d, type: "replace" })}>
+                      Replace
+                    </Button>
+                  )}
                   <Select
                     aria-label={`Actions for ${d.name}`}
                     small

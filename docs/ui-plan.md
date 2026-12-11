@@ -91,6 +91,29 @@ browser ──/api/v1/*──► Next.js ──┬─ EM_API_URL set   → rewri
 4. **`/wordpress/summary` versions.** The UI groups by whatever `version` strings arrive. The mock buckets by
    major.minor (`6.6`) and uses `unknown` for rows without a version.
 
+Found while running the UI against the real controller (the UI already copes with all of these):
+
+5. **Numeric ids.** Opt-out and audit entries return `id` as a JSON number; the contract says IDs are strings. The UI
+   accepts both and converts to string.
+6. **`null` instead of empty.** Go nil slices and maps serialise as `null`: agent `concurrency` and `net_mbps`, finding
+   `evidence`/`components`, inventory `components`, `fleet.droplets`, `settings.ssh_keys`, preview rows, timeseries
+   points, page `items`. Also nullable in practice: dataset `sha256`/`s3_key` (before upload), agent `ip`/`version`,
+   inventory `campaign_id`, result `headers`/`wordpress`/`timing`/`tls`, `month_to_date_usd`. The UI treats `null`
+   as empty. Emitting `[]`/`{}` would be friendlier to other clients.
+7. **WordPress CSV columns.** `export.csv` sends `host,verdict,version,components,ip,server,first_seen,last_seen`
+   (no `campaign_id`). The mock matches this.
+8. **`GET /fleet/options` without a token** answers `409 not_configured`; the UI only asks for options once
+   `configured` is true.
+
+## Verified against the real controller
+
+Run on the merged branch (Postgres 16, `EM_STORAGE=local`, one local agent) with the UI built with
+`EM_API_URL=http://127.0.0.1:8080`. Passed: login (wrong password message, 429 handling), settings save, opt-out
+add/remove, CSV preview with column suggestion, upload, campaign create from "Scan this dataset" → detail page,
+40/40 hosts scanned to `completed`, results list and drawer (TLS section), stop of a second campaign, WordPress CSV
+download, export error message ("inventory has no verified WordPress hosts yet"), fleet "Connect DigitalOcean" state,
+audit log. No unexpected 4xx/5xx responses or page errors.
+
 ## Running
 
 ```bash

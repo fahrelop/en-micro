@@ -250,7 +250,7 @@ describe("fleet", () => {
 
   it("scales down and removes agents", async () => {
     const r = S.ScaleResult.parse(await ok(req("POST", "/fleet/scale", { count: 4 }), 202));
-    expect(r).toEqual({ creating: 0, deleting: 2 });
+    expect(r).toEqual({ creating: 0, deleting: 3 });
     const f = S.Fleet.parse(await ok(req("GET", "/fleet")));
     expect(f.droplets).toHaveLength(4);
     expect(st.agents.filter((a) => a.droplet_id !== null)).toHaveLength(4);
@@ -262,7 +262,7 @@ describe("wordpress export", () => {
     const r = await req("GET", "/wordpress/export.csv?verdict=probable");
     expect(r.headers.get("content-type")).toMatch(/text\/csv/);
     const lines = (await r.text()).trim().split("\n");
-    expect(lines[0]).toBe("host,verdict,version,components,ip,server,first_seen,last_seen,campaign_id");
+    expect(lines[0]).toBe("host,verdict,version,components,ip,server,first_seen,last_seen");
     expect(lines.length - 1).toBe(st.wordpress.filter((w) => w.verdict === "probable").length);
     expect(lines.slice(1).every((l) => l.split(",")[1] === "probable")).toBe(true);
   });
@@ -289,5 +289,42 @@ describe("agents, settings, opt-out, audit", () => {
     expect(o.pattern).toBe("*.example.com");
     expect((await req("POST", "/optout", { pattern: "*.example.com" })).status).toBe(409);
     expect((await req("DELETE", `/optout/${o.id}`)).status).toBe(204);
+  });
+});
+
+describe("controller rules mirrored by the mock", () => {
+  it("rate-limits failed logins with 429 and Retry-After", async () => {
+    for (let i = 0; i < 5; i++) expect((await req("POST", "/auth/login", { username: "admin", password: "x" }, {})).status).toBe(401);
+    const r = await req("POST", "/auth/login", { username: "admin", password: "admin" }, {});
+    expect(r.status).toBe(429);
+    expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(S.ApiErrorBody.parse(await r.json()).error.code).toBe("rate_limited");
+    advance(61);
+    expect((await req("POST", "/auth/login", { username: "admin", password: "admin" }, {})).status).toBe(200);
+  });
+
+  it("refuses writes that are not JSON or multipart, and cross-site requests", async () => {
+    const plain = await handle(
+      new Request("http://localhost/api/v1/optout", { method: "POST", headers: { ...AUTH, "Content-Type": "text/plain" }, body: "x" }),
+      st,
+    );
+    expect(plain.status).toBe(403);
+    const cross = await handle(
+      new Request("http://localhost/api/v1/campaigns/x/pause", { method: "POST", headers: { ...AUTH, "Sec-Fetch-Site": "cross-site" } }),
+      st,
+    );
+    expect(cross.status).toBe(403);
+    // Bodyless actions need no Content-Type.
+    const c = st.campaigns.find((x) => x.status === "running")!;
+    expect((await req("POST", `/campaigns/${c.id}/pause`)).status).toBe(200);
+  });
+
+  it("flags stuck droplets and surfaces autoscale errors", async () => {
+    let f = S.Fleet.parse(await ok(req("GET", "/fleet")));
+    expect(f.droplets.filter((d) => d.agent_stuck)).toHaveLength(1);
+    expect(f.autoscale).toEqual({});
+    st.autoscaleError = "droplet limit reached";
+    f = S.Fleet.parse(await ok(req("GET", "/fleet")));
+    expect(f.autoscale.last_error).toBe("droplet limit reached");
   });
 });

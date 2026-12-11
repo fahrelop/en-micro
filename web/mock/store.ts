@@ -23,6 +23,7 @@ export class MockStore {
   optout: T.OptOut[];
   audit: T.AuditEntry[];
   sessions = new Set<string>();
+  loginFails = new Map<string, number[]>();
   settings: T.ScannerSettings = {
     user_agent: "InternetMapBot/0.1 (+https://scan.example.com/info)",
     info_url: "https://scan.example.com/info",
@@ -36,6 +37,8 @@ export class MockStore {
     budget_monthly_usd: 600, hostname_domain: "scan.example.com",
   };
   fleetConfigured = true;
+  /** Set while autoscale is failing; surfaced in GET /fleet like the controller does. */
+  autoscaleError: string | null = null;
   dropletLimit = 25;
   monthToDateUSD = 92.1;
   bandwidthUsedTB = 4.2;
@@ -267,6 +270,9 @@ export class MockStore {
         used_tb: Math.round(this.bandwidthUsedTB * 100) / 100,
         projected_tb: Math.round((this.bandwidthUsedTB / Math.max(1, d.getUTCDate())) * daysInMonth * 10) / 10,
       },
+      autoscale: this.autoscaleError
+        ? { last_error: this.autoscaleError, last_error_at: iso(this.now() - 4 * 60_000), next_attempt_at: iso(this.now() + 4 * 60_000) }
+        : {},
       settings: this.fleetSettings,
     };
   }
@@ -287,6 +293,7 @@ export class MockStore {
     const d: T.Droplet = {
       id, name: `em-agent-${region}-${n}.${this.fleetSettings.hostname_domain}`, region, size, status: "new", ip: null,
       created_at: iso(this.now()), price_hourly_usd: sz.price_hourly_usd, transfer_tb: sz.transfer_tb, agent: null,
+      agent_stuck: false,
     };
     this.since.set(`do_${id}`, this.now());
     return d;

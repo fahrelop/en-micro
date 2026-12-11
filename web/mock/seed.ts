@@ -139,7 +139,7 @@ export function makeSeed(now: number) {
 
   const s3: T.S3Object[] = [
     ...datasets.filter((d) => d.status !== "failed").map((d) => ({
-      key: d.s3_key, name: `${d.name}.txt.gz`, bytes: d.bytes, format: "txt", compressed: true,
+      key: d.s3_key ?? "", name: `${d.name}.txt.gz`, bytes: d.bytes, format: "txt", compressed: true,
       last_modified: d.created_at, imported_dataset_id: d.id,
     })),
     { key: "internet-map/datasets/inbox/com-zone-2026-12.txt.gz", name: "com-zone-2026-12.txt.gz", bytes: 1_820_331_004, format: "txt", compressed: true, last_modified: iso(now - 4 * H), imported_dataset_id: null },
@@ -163,12 +163,18 @@ export function makeSeed(now: number) {
       id, name: `em-agent-${region}-${n}.scan.example.com`, region, size: "c-4", status: "active", ip: dIP,
       created_at: iso(now - (4 + i) * D), price_hourly_usd: 0.125, transfer_tb: 5,
       agent: { id: agentId, online: true, hosts_per_second: hps, cpu_percent: cpu, net_mbps: net },
+      agent_stuck: false,
     });
     agents.push({
       id: agentId, name: `em-agent-${region}-${n}`, droplet_id: id, ip: dIP, version: "0.1.0", online: true,
       last_heartbeat: iso(now - 2000), hosts_per_second: hps, concurrency: { dns: 2048, http: 768 },
       cpu_percent: cpu, mem_percent: 35 + r() * 15, net_mbps: net, leased: 4096 + int(r, 0, 2000),
     });
+  });
+  // A droplet whose agent never came up (cloud-init failed): the controller flags it as stuck.
+  droplets.push({
+    id: 4_123_456, name: "em-agent-fra1-07.scan.example.com", region: "fra1", size: "c-4", status: "active", ip: "203.0.113.16",
+    created_at: iso(now - 40 * 60_000), price_hourly_usd: 0.125, transfer_tb: 5, agent: null, agent_stuck: true,
   });
   agents.push({
     id: "ag_01JF9MANUALHETZNER0000001", name: "hetzner-fsn-test", droplet_id: null, ip: "198.51.100.23", version: "0.0.9",
@@ -211,7 +217,7 @@ export function makeSeed(now: number) {
       wordpress: http
         ? wp
           ? { verdict: wp.verdict, version: wp.version, evidence: [pick(r, EVIDENCE), pick(r, EVIDENCE)].filter((v, j, a) => a.indexOf(v) === j), components: wp.components }
-          : { verdict: "no_evidence", evidence: [] }
+          : { verdict: "no_evidence", evidence: [], components: [] }
         : null,
       timing: http
         ? (() => {
@@ -219,6 +225,20 @@ export function makeSeed(now: number) {
             return { dns_ms: round(dns), connect_ms: round(connect), tls_ms: round(tls), ttfb_ms: round(ttfb), total_ms: round(dns + connect + tls + ttfb + r() * 50) };
           })()
         : { dns_ms: round(dns), total_ms: round(outcome === "timeout" ? 8000 + dns : dns) },
+      tls: http
+        ? (() => {
+            const problem = weighted(r, { ok: 90, expired: 4, hostname_mismatch: 3, self_signed: 2, not_yet_valid: 1 });
+            return {
+              valid: problem === "ok",
+              ...(problem === "ok" ? {} : { problem }),
+              version: r() < 0.8 ? "TLS 1.3" : "TLS 1.2",
+              subject: host,
+              issuer: pick(r, ["R11", "R10", "E6", "Sectigo RSA Domain Validation Secure Server CA", "GTS CA 1P5", "cPanel, Inc. Certification Authority"]),
+              not_after: iso(now + (problem === "expired" ? -int(r, 1, 200) : int(r, 5, 85)) * D),
+              sans: [host, `www.${host}`],
+            };
+          })()
+        : null,
       fetched_at: iso(now - int(r, 0, 48 * 3600) * 1000),
     };
     results.push(res);

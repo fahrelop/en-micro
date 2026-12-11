@@ -5,6 +5,11 @@ import { z } from "zod";
 
 const ts = z.string(); // RFC 3339 UTC
 const tsOrNull = z.string().nullable();
+// The Go controller serialises nil slices/maps as null and some IDs as numbers;
+// these helpers normalise that so pages never see null where a list is expected.
+const list = <T extends z.ZodTypeAny>(item: T) => z.array(item).nullish().transform((v) => v ?? []);
+const numMap = z.record(z.string(), z.number()).nullish().transform((v) => v ?? {});
+const id = z.union([z.string(), z.number()]).transform(String);
 
 export const OUTCOMES = [
   "http_response",
@@ -20,14 +25,14 @@ export const OUTCOMES = [
 ] as const; // internal/fetch/fetch.go
 export const VERDICTS = ["verified", "probable", "no_evidence", "unknown"] as const; // internal/analyze/analyze.go
 
-export const OutcomeCounts = z.record(z.string(), z.number());
+export const OutcomeCounts = numMap;
 
 export const ApiErrorBody = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
 
 export const page = <T extends z.ZodTypeAny>(item: T) =>
-  z.object({ items: z.array(item), next_cursor: z.string().nullable() });
+  z.object({ items: list(item), next_cursor: z.string().nullish().transform((v) => v || null) });
 
 // Health & auth
 export const Health = z.object({
@@ -48,7 +53,7 @@ export const Stats = z.object({
   campaigns: z.object({ running: z.number(), paused: z.number() }),
   agents: z.object({ online: z.number(), total: z.number() }),
   queue: z.object({ pending: z.number(), leased: z.number() }),
-  fleet: z.object({ droplets: z.number(), hourly_cost_usd: z.number(), month_to_date_usd: z.number() }),
+  fleet: z.object({ droplets: z.number(), hourly_cost_usd: z.number(), month_to_date_usd: z.number().nullable() }),
   outcomes_last_hour: OutcomeCounts,
 });
 
@@ -64,17 +69,17 @@ export const Dataset = z.object({
   duplicates_removed: z.number(),
   invalid_rows: z.number(),
   bytes: z.number(),
-  sha256: z.string(),
-  s3_key: z.string(),
-  provenance: z.record(z.string(), z.unknown()),
+  sha256: z.string().nullable(),
+  s3_key: z.string().nullable(),
+  provenance: z.record(z.string(), z.unknown()).nullish().transform((v) => v ?? {}),
   error: z.string().nullable(),
   created_at: ts,
   ready_at: tsOrNull,
 });
 export const DatasetPreview = z.object({
   format: z.string(),
-  columns: z.array(z.string()),
-  rows: z.array(z.array(z.string())),
+  columns: list(z.string()),
+  rows: list(z.array(z.string())),
   suggested_column: z.string().nullable(),
 });
 export const S3Object = z.object({
@@ -86,7 +91,7 @@ export const S3Object = z.object({
   last_modified: ts,
   imported_dataset_id: z.string().nullable(),
 });
-export const DatasetSample = z.object({ domains: z.array(z.string()) });
+export const DatasetSample = z.object({ domains: list(z.string()) });
 
 // Campaigns
 export const CampaignStatus = z.enum([
@@ -103,7 +108,7 @@ export const Campaign = z.object({
   id: z.string(),
   name: z.string(),
   status: CampaignStatus,
-  dataset_ids: z.array(z.string()),
+  dataset_ids: list(z.string()),
   options: CampaignOptions,
   total: z.number(),
   done: z.number(),
@@ -118,7 +123,7 @@ export const Campaign = z.object({
   finished_at: tsOrNull,
 });
 export const TimeSeries = z.object({
-  points: z.array(z.object({ t: ts, hosts_per_second: z.number(), wordpress_per_minute: z.number() })),
+  points: list(z.object({ t: ts, hosts_per_second: z.number(), wordpress_per_minute: z.number() })),
 });
 
 // Results & WordPress
@@ -126,8 +131,8 @@ export const Verdict = z.enum(VERDICTS);
 export const WordPressFinding = z.object({
   verdict: Verdict,
   version: z.string().optional().nullable(),
-  evidence: z.array(z.string()).optional(),
-  components: z.array(z.string()).optional(),
+  evidence: list(z.string()),
+  components: list(z.string()),
 });
 // docs/api.md shows timing as {total_ms}; fetch.Result also has dns/connect/tls/ttfb.
 export const Timing = z.object({
@@ -136,6 +141,16 @@ export const Timing = z.object({
   tls_ms: z.number().optional(),
   ttfb_ms: z.number().optional(),
   total_ms: z.number().optional(),
+});
+// Certificate facts recorded while scanning (TLS is not verified, so broken sites are still fingerprinted).
+export const TLSInfo = z.object({
+  valid: z.boolean(),
+  problem: z.string().optional(),
+  version: z.string().optional(),
+  subject: z.string().optional(),
+  issuer: z.string().optional(),
+  not_after: z.string().optional(),
+  sans: list(z.string()),
 });
 export const ScanResult = z.object({
   host: z.string(),
@@ -146,24 +161,25 @@ export const ScanResult = z.object({
   ip: z.string().nullable().optional(),
   headers: z.record(z.string(), z.string()).nullable().optional(),
   wordpress: WordPressFinding.nullable().optional(),
-  timing: Timing,
+  timing: Timing.nullish().transform((v) => v ?? {}),
+  tls: TLSInfo.nullable().optional(),
   fetched_at: ts,
 });
 export const WordPressRow = z.object({
   host: z.string(),
   verdict: Verdict,
   version: z.string().nullable(),
-  components: z.array(z.string()),
+  components: list(z.string()),
   ip: z.string().nullable(),
   server: z.string().nullable(),
   first_seen: ts,
   last_seen: ts,
-  campaign_id: z.string(),
+  campaign_id: z.string().nullable(),
 });
 export const WordPressSummary = z.object({
   total: z.number(),
-  by_version: z.array(z.object({ version: z.string(), count: z.number() })),
-  top_components: z.array(z.object({ name: z.string(), count: z.number() })),
+  by_version: list(z.object({ version: z.string(), count: z.number() })),
+  top_components: list(z.object({ name: z.string(), count: z.number() })),
 });
 
 // Exports
@@ -182,21 +198,29 @@ export const Export = z.object({
 });
 
 // Agents
-export const NetMbps = z.object({ rx: z.number(), tx: z.number() });
+// Agents report these as free-form maps; missing keys read as 0.
+export const NetMbps = z
+  .record(z.string(), z.number())
+  .nullish()
+  .transform((v) => ({ rx: v?.rx ?? 0, tx: v?.tx ?? 0 }));
 export const Agent = z.object({
   id: z.string(),
   name: z.string(),
   droplet_id: z.number().nullable(),
-  ip: z.string(),
-  version: z.string(),
+  ip: z.string().nullable(),
+  version: z.string().nullable(),
   online: z.boolean(),
   last_heartbeat: tsOrNull,
   hosts_per_second: z.number(),
-  concurrency: z.object({ dns: z.number(), http: z.number() }),
+  concurrency: z
+    .record(z.string(), z.number())
+    .nullish()
+    .transform((v) => ({ dns: v?.dns ?? 0, http: v?.http ?? 0 })),
   cpu_percent: z.number(),
   mem_percent: z.number(),
   net_mbps: NetMbps,
   leased: z.number(),
+  created_at: ts.optional(),
 });
 export const CreatedAgent = z.object({ agent: Agent, token: z.string() });
 
@@ -221,6 +245,8 @@ export const Droplet = z.object({
       net_mbps: NetMbps,
     })
     .nullable(),
+  /** Older than 10 min and its agent is not online (cloud-init failed or the agent died). */
+  agent_stuck: z.boolean().optional().default(false),
 });
 export const FleetSettings = z.object({
   autoscale: z.boolean(),
@@ -230,25 +256,33 @@ export const FleetSettings = z.object({
   default_size: z.string(),
   budget_monthly_usd: z.number(),
   hostname_domain: z.string(),
+  image: z.string().optional(),
+  ssh_keys: list(z.string()).optional(),
 });
 export const Fleet = z.object({
   configured: z.boolean(),
+  error: z.string().optional(),
   account: z
     .object({ status: z.string(), droplet_limit: z.number(), email_verified: z.boolean() })
     .nullable(),
-  droplets: z.array(Droplet),
+  droplets: list(Droplet),
   cost: z.object({
     hourly_usd: z.number(),
-    month_to_date_usd: z.number(),
+    month_to_date_usd: z.number().nullable(),
     projected_month_usd: z.number(),
     budget_monthly_usd: z.number(),
   }),
-  bandwidth: z.object({ pool_tb: z.number(), used_tb: z.number(), projected_tb: z.number() }),
+  bandwidth: z.object({ pool_tb: z.number(), used_tb: z.number(), projected_tb: z.number(), note: z.string().optional() }),
+  /** Fields are present only while autoscale is failing (it retries with backoff). */
+  autoscale: z
+    .object({ last_error: z.string().optional(), last_error_at: z.string().optional(), next_attempt_at: z.string().optional() })
+    .optional()
+    .default({}),
   settings: FleetSettings,
 });
 export const FleetOptions = z.object({
-  regions: z.array(z.object({ slug: z.string(), name: z.string(), available: z.boolean() })),
-  sizes: z.array(
+  regions: list(z.object({ slug: z.string(), name: z.string(), available: z.boolean() })),
+  sizes: list(
     z.object({
       slug: z.string(),
       vcpus: z.number(),
@@ -256,11 +290,11 @@ export const FleetOptions = z.object({
       price_hourly_usd: z.number(),
       price_monthly_usd: z.number(),
       transfer_tb: z.number(),
-      regions: z.array(z.string()),
+      regions: list(z.string()),
     }),
   ),
 });
-export const CreatedDroplets = z.object({ droplets: z.array(Droplet) });
+export const CreatedDroplets = z.object({ droplets: list(Droplet) });
 export const ScaleResult = z.object({ creating: z.number(), deleting: z.number() });
 
 // Settings, opt-out, audit
@@ -273,13 +307,13 @@ export const ScannerSettings = z.object({
   max_body_kb: z.number(),
 });
 export const OptOut = z.object({
-  id: z.string(),
+  id, // numeric in the controller; normalised to a string
   pattern: z.string(),
   reason: z.string().nullable(),
   created_at: ts,
 });
 export const AuditEntry = z.object({
-  id: z.string(),
+  id,
   actor: z.string(),
   action: z.string(),
   target: z.string().nullable(),
@@ -288,6 +322,7 @@ export const AuditEntry = z.object({
 });
 
 export type Health = z.infer<typeof Health>;
+export type TLSInfo = z.infer<typeof TLSInfo>;
 export type Me = z.infer<typeof Me>;
 export type Stats = z.infer<typeof Stats>;
 export type Dataset = z.infer<typeof Dataset>;
