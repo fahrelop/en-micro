@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"sort"
 	"strings"
 	"time"
 
@@ -213,12 +214,21 @@ func WordPressFinding(r *fetch.Result) *analyze.Finding {
 	return nil
 }
 
+// wpKey returns the counter key of a stored WordPress verdict ("" if none).
+func wpKey(verdict *string) string {
+	if verdict != nil && (*verdict == analyze.Verified || *verdict == analyze.Probable) {
+		return "wp:" + *verdict
+	}
+	return ""
+}
+
+// insertResults upserts a batch and moves counters by deltas only, so a
+// retried batch or a re-scanned block never double-counts (invariant: the
+// outcome counters always equal GROUP BY outcome over results).
 func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []fetch.Result) error {
 	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE IF NOT EXISTS res_stage (LIKE results) ON COMMIT DELETE ROWS`); err != nil {
 		return err
 	}
-	outcomes := map[string]int64{}
-	var wpCount int64
 	minute := time.Now().UTC().Truncate(time.Minute)
 	type inv struct {
 		host, verdict, version, server string
@@ -227,6 +237,7 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 		seen                           time.Time
 	}
 	var invs []inv
+	var wpSeen int64
 	rows := make([][]any, 0, len(results))
 	seen := map[string]bool{}
 	for i := range results {
@@ -235,25 +246,25 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 			continue
 		}
 		seen[r.Host] = true
-		outcomes[r.Outcome]++
 		var ip *netip.Addr
 		if a, err := netip.ParseAddr(r.IP); err == nil {
 			ip = &a
 		}
-		var headers, wp []byte
+		var headers, wp, timing []byte
 		if len(r.Headers) > 0 {
 			headers, _ = json.Marshal(r.Headers)
 		}
 		if f := WordPressFinding(r); f != nil && f.Verdict != analyze.Unknown {
 			wp, _ = json.Marshal(f)
 			if f.Verdict == analyze.Verified || f.Verdict == analyze.Probable {
-				outcomes["wp:"+f.Verdict]++
-				wpCount++
+				wpSeen++
 				invs = append(invs, inv{host: strings.TrimPrefix(r.Host, "www."), verdict: f.Verdict, version: f.Version,
 					server: r.Headers["Server"], ip: ip, comps: f.Components, seen: r.FetchedAt})
 			}
 		}
-		timing, _ := json.Marshal(r.Timing)
+		if r.Status != 0 || r.IP != "" { // DNS failures carry no useful timing: keep rows small
+			timing, _ = json.Marshal(r.Timing)
+		}
 		var status *int
 		if r.Status != 0 {
 			status = &r.Status
@@ -266,27 +277,93 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 		if fetched.IsZero() {
 			fetched = time.Now().UTC()
 		}
-		rows = append(rows, []any{campaignID, r.Host, r.Outcome, status, final, ip, nullJSON(headers), nullJSON(wp), timing, fetched})
+		rows = append(rows, []any{campaignID, r.Host, r.Outcome, status, final, ip, nullJSON(headers), nullJSON(wp), nullJSON(timing), fetched})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"res_stage"},
 		[]string{"campaign_id", "host", "outcome", "status", "final_url", "ip", "headers", "wordpress", "timing", "fetched_at"},
 		pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO results SELECT * FROM res_stage ON CONFLICT (campaign_id, host) DO UPDATE SET
-		outcome=EXCLUDED.outcome, status=EXCLUDED.status, final_url=EXCLUDED.final_url, ip=EXCLUDED.ip, headers=EXCLUDED.headers,
-		wordpress=EXCLUDED.wordpress, timing=EXCLUDED.timing, fetched_at=EXCLUDED.fetched_at`); err != nil {
+	// 1) Lock the rows this batch will overwrite, in host order (deadlock-free),
+	// and remember their outcome/verdict. A separate statement is required:
+	// a locking CTE in the same statement as the upsert skips rows it updates.
+	type prev struct{ outcome, verdict *string }
+	old := map[string]prev{}
+	lr, err := tx.Query(ctx, `SELECT r.host, r.outcome, r.wordpress->>'verdict' FROM results r
+		JOIN res_stage s ON s.campaign_id=r.campaign_id AND s.host=r.host
+		ORDER BY r.host FOR UPDATE OF r`)
+	if err != nil {
 		return err
 	}
-	for k, v := range outcomes {
-		if _, err := tx.Exec(ctx, `INSERT INTO campaign_outcomes VALUES ($1,$2,$3) ON CONFLICT (campaign_id,outcome) DO UPDATE SET count=campaign_outcomes.count+EXCLUDED.count`, campaignID, k, v); err != nil {
+	var h string
+	var po, pv *string
+	if _, err := pgx.ForEachRow(lr, []any{&h, &po, &pv}, func() error { old[h] = prev{po, pv}; return nil }); err != nil {
+		return err
+	}
+	// 2) Upsert; xmax=0 identifies true inserts.
+	dr, err := tx.Query(ctx, `INSERT INTO results SELECT * FROM res_stage ORDER BY host
+		ON CONFLICT (campaign_id, host) DO UPDATE SET
+		outcome=EXCLUDED.outcome, status=EXCLUDED.status, final_url=EXCLUDED.final_url, ip=EXCLUDED.ip, headers=EXCLUDED.headers,
+		wordpress=EXCLUDED.wordpress, timing=EXCLUDED.timing, fetched_at=EXCLUDED.fetched_at
+		RETURNING host, outcome, wordpress->>'verdict', (xmax = 0)`)
+	if err != nil {
+		return err
+	}
+	delta := map[string]int64{}
+	var newOutcome string
+	var newVerdict *string
+	var inserted bool
+	_, err = pgx.ForEachRow(dr, []any{&h, &newOutcome, &newVerdict, &inserted}, func() error {
+		p, hadOld := old[h]
+		switch {
+		case inserted:
+			delta[newOutcome]++
+			if k := wpKey(newVerdict); k != "" {
+				delta[k]++
+			}
+		case hadOld:
+			delta[*p.outcome]--
+			delta[newOutcome]++
+			if k := wpKey(p.verdict); k != "" {
+				delta[k]--
+			}
+			if k := wpKey(newVerdict); k != "" {
+				delta[k]++
+			}
+		default:
+			// Row inserted concurrently by another transaction after step 1
+			// (same host in two datasets of one campaign): it counted the
+			// host; skip rather than double-count.
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(delta))
+	vals := make([]int64, 0, len(delta))
+	for k, v := range delta {
+		if v != 0 {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys) // fixed lock order across concurrent batches
+	for _, k := range keys {
+		vals = append(vals, delta[k])
+	}
+	if len(keys) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO campaign_outcomes (campaign_id, outcome, count)
+			SELECT $1, k, v FROM unnest($2::text[], $3::bigint[]) AS t(k, v) ORDER BY k
+			ON CONFLICT (campaign_id, outcome) DO UPDATE SET count = campaign_outcomes.count + EXCLUDED.count`, campaignID, keys, vals); err != nil {
 			return err
 		}
 	}
+	// Throughput counter: counts work done (including re-scans); it is a rate, not a total.
 	if _, err := tx.Exec(ctx, `INSERT INTO campaign_minutes VALUES ($1,$2,$3,$4) ON CONFLICT (campaign_id,minute) DO UPDATE SET done=campaign_minutes.done+EXCLUDED.done, wordpress=campaign_minutes.wordpress+EXCLUDED.wordpress`,
-		campaignID, minute, int64(len(rows)), wpCount); err != nil {
+		campaignID, minute, int64(len(rows)), wpSeen); err != nil {
 		return err
 	}
+	sort.Slice(invs, func(i, j int) bool { return invs[i].host < invs[j].host })
 	batch := &pgx.Batch{}
 	invSeen := map[string]bool{}
 	for _, v := range invs {

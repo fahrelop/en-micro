@@ -174,3 +174,49 @@ func TestLeaseExpiryAndStop(t *testing.T) {
 		t.Fatalf("status %s", cp.Status)
 	}
 }
+
+func TestCountersIdempotent(t *testing.T) {
+	s := testDB(t)
+	ctx := context.Background()
+	ds, _ := s.CreateDataset(ctx, "t", "upload", nil)
+	var hosts []string
+	for i := 0; i < 50; i++ {
+		hosts = append(hosts, fmt.Sprintf("x%d.org", i))
+	}
+	s.LoadDomains(ctx, ds.ID, list(hosts))
+	s.DatasetStored(ctx, ds.ID, 50, 0, 0, 1, "x", "y")
+	cp, _ := s.CreateCampaign(ctx, "c", []string{ds.ID}, CampaignOptions{})
+	ag, _, _ := s.CreateAgent(ctx, "a", nil)
+	mk := func(outcome string, wp bool) []fetch.Result {
+		var res []fetch.Result
+		for _, h := range hosts {
+			r := fetch.Result{Host: h, Outcome: outcome, FetchedAt: time.Now()}
+			if wp {
+				r.Status = 200
+				r.Findings = []analyze.Finding{{Tech: "wordpress", Verdict: analyze.Verified}}
+			}
+			res = append(res, r)
+		}
+		return res
+	}
+	b, _ := s.LeaseBlocks(ctx, ag.ID, 1)
+	ref := LeaseRef{b[0].ID, b[0].Generation}
+	// Same batch twice (response lost after commit, agent retries).
+	s.SubmitResults(ctx, ag.ID, ref, mk(fetch.OutTimeout, false), false)
+	s.SubmitResults(ctx, ag.ID, ref, mk(fetch.OutTimeout, false), false)
+	// Lease expires; another pass of the block changes outcomes.
+	s.Pool.Exec(ctx, `UPDATE blocks SET lease_expires=now()-interval '1 second'`)
+	s.ExpireLeases(ctx)
+	b, _ = s.LeaseBlocks(ctx, ag.ID, 1)
+	if err := s.SubmitResults(ctx, ag.ID, LeaseRef{b[0].ID, b[0].Generation}, mk(fetch.OutHTTP, true), true); err != nil {
+		t.Fatal(err)
+	}
+	cp, _ = s.GetCampaign(ctx, cp.ID)
+	if cp.Outcomes[fetch.OutTimeout] != 0 || cp.Outcomes[fetch.OutHTTP] != 50 || cp.WordPress.Verified != 50 {
+		t.Fatalf("counters drifted: %+v %+v", cp.Outcomes, cp.WordPress)
+	}
+	rec, err := s.VerifyCampaign(ctx, cp.ID)
+	if err != nil || !rec.OK {
+		t.Fatalf("verify: %+v %v", rec, err)
+	}
+}
