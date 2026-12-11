@@ -1,0 +1,21 @@
+[Unit]
+Description=en-micro controller
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=em
+EnvironmentFile=/etc/en-micro/controller.env
+WorkingDirectory=/var/lib/en-micro
+ExecStart=/opt/en-micro/bin/controller
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/en-micro
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

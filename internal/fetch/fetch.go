@@ -47,21 +47,56 @@ type Timings struct {
 
 // Result of fetching one host.
 type Result struct {
-	Host       string             `json:"host"`
-	Outcome    string             `json:"outcome"`
-	Status     int                `json:"status,omitempty"`
-	FinalURL   string             `json:"final_url,omitempty"`
-	IP         string             `json:"ip,omitempty"`
-	Headers    map[string]string  `json:"headers,omitempty"`
-	Redirects  []string           `json:"redirects,omitempty"`
-	Bytes      int64              `json:"bytes"`
-	Truncated  bool               `json:"truncated,omitempty"`
-	EarlyExit  bool               `json:"early_exit,omitempty"`
-	Fallback   bool               `json:"http_fallback,omitempty"`
-	Error      string             `json:"error,omitempty"`
-	Findings   []analyze.Finding  `json:"findings,omitempty"`
-	Timing     Timings            `json:"timing"`
-	FetchedAt  time.Time          `json:"fetched_at"`
+	Host      string            `json:"host"`
+	Outcome   string            `json:"outcome"`
+	Status    int               `json:"status,omitempty"`
+	FinalURL  string            `json:"final_url,omitempty"`
+	IP        string            `json:"ip,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Redirects []string          `json:"redirects,omitempty"`
+	Bytes     int64             `json:"bytes"`
+	Truncated bool              `json:"truncated,omitempty"`
+	EarlyExit bool              `json:"early_exit,omitempty"`
+	Fallback  bool              `json:"http_fallback,omitempty"`
+	Error     string            `json:"error,omitempty"`
+	TLS       *TLSInfo          `json:"tls,omitempty"`
+	Findings  []analyze.Finding `json:"findings,omitempty"`
+	Timing    Timings           `json:"timing"`
+	FetchedAt time.Time         `json:"fetched_at"`
+}
+
+// TLSInfo describes the certificate of the final HTTPS response. Valid is a
+// cheap approximation (not expired, hostname matches, not self-signed);
+// full chain verification would cost ~1 ms CPU per host.
+type TLSInfo struct {
+	Valid    bool      `json:"valid"`
+	Problem  string    `json:"problem,omitempty"` // expired | not_yet_valid | hostname_mismatch | self_signed
+	Version  string    `json:"version"`
+	Subject  string    `json:"subject,omitempty"`
+	Issuer   string    `json:"issuer,omitempty"`
+	NotAfter time.Time `json:"not_after"`
+	SANs     int       `json:"sans"`
+}
+
+func certInfo(cs *tls.ConnectionState, host string) *TLSInfo {
+	if cs == nil || len(cs.PeerCertificates) == 0 {
+		return nil
+	}
+	c := cs.PeerCertificates[0]
+	info := &TLSInfo{Version: tls.VersionName(cs.Version), Subject: c.Subject.CommonName, Issuer: c.Issuer.CommonName, NotAfter: c.NotAfter.UTC(), SANs: len(c.DNSNames)}
+	now := time.Now()
+	switch {
+	case now.After(c.NotAfter):
+		info.Problem = "expired"
+	case now.Before(c.NotBefore):
+		info.Problem = "not_yet_valid"
+	case c.VerifyHostname(host) != nil:
+		info.Problem = "hostname_mismatch"
+	case len(cs.PeerCertificates) == 1 && c.Subject.String() == c.Issuer.String():
+		info.Problem = "self_signed"
+	}
+	info.Valid = info.Problem == ""
+	return info
 }
 
 // Config for a Fetcher.
@@ -76,7 +111,6 @@ type Config struct {
 
 	// Test/benchmark hooks. Never enabled on real scans.
 	AllowPrivate bool
-	InsecureTLS  bool
 	DialOverride func(ip, port string) string // returns address to dial
 }
 
@@ -120,7 +154,10 @@ func New(cfg Config) *Fetcher {
 		ReadBufferSize:         16 << 10,
 		WriteBufferSize:        4 << 10,
 		DisableCompression:     false,
-		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: cfg.InsecureTLS}, //nolint:gosec // benchmark hook only
+		// Certificates are not verified: the scanner sends nothing secret and
+		// must fingerprint sites with expired or self-signed certificates.
+		// Validity is recorded instead (see certInfo).
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS10, InsecureSkipVerify: true}, //nolint:gosec // intentional, see above
 	}
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
@@ -302,6 +339,11 @@ func (f *Fetcher) Fetch(parent context.Context, host string) Result {
 					v = v[:1024]
 				}
 				res.Headers[name] = v
+			}
+		}
+		if resp.TLS != nil {
+			if u, err := url.Parse(current); err == nil {
+				res.TLS = certInfo(resp.TLS, u.Hostname())
 			}
 		}
 		ar, aerr := analyze.Run(resp.Header, resp.Body, analyze.Context{Target: host, FinalURL: current, ContentType: resp.Header.Get("Content-Type")}, f.cfg.MaxBytes, f.cfg.Analyzers)

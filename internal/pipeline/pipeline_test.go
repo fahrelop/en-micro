@@ -57,23 +57,23 @@ func TestPipelineEndToEnd(t *testing.T) {
 		hosts = append(hosts, fmt.Sprintf("dead%d.test", i))
 	}
 	f := fetch.New(fetch.Config{
-		Resolver: static, AllowPrivate: true, InsecureTLS: true, Timeout: 5 * time.Second,
+		Resolver: static, AllowPrivate: true, Timeout: 5 * time.Second,
 		DialOverride: func(_, _ string) string { return "127.0.0.1:" + tlsPort },
 		Analyzers:    []analyze.Factory{wordpress.New(wordpress.Options{})},
 	})
 	p := New(Config{DNSWorkers: 16, HTTPWorkers: 32, PerIPLimit: 3, Resolver: static, Fetcher: f})
-	in := make(chan string)
-	out := make(chan fetch.Result, 16)
+	in := make(chan Item)
+	out := make(chan Output, 16)
 	go func() {
 		for _, h := range hosts {
-			in <- h
+			in <- Item{Host: h}
 		}
 		close(in)
 	}()
 	go p.Run(context.Background(), in, out)
 	got := map[string]fetch.Result{}
 	for r := range out {
-		got[r.Host] = r
+		got[r.Host] = r.Result
 	}
 	if len(got) != len(hosts) {
 		t.Fatalf("got %d results, want %d", len(got), len(hosts))
@@ -86,6 +86,9 @@ func TestPipelineEndToEnd(t *testing.T) {
 	}
 	if r := got["wp3.test"]; r.Outcome != fetch.OutHTTP || r.Findings[0].Verdict != analyze.Verified || r.Findings[0].Version != "6.6.1" {
 		t.Fatalf("wp: %+v", r)
+	}
+	if r := got["wp3.test"]; r.TLS == nil || r.TLS.Valid || r.TLS.Problem != "hostname_mismatch" {
+		t.Fatalf("tls info: %+v", r.TLS)
 	}
 	if r := got["plain3.test"]; r.Findings[0].Verdict != analyze.NoEvidence {
 		t.Fatalf("plain: %+v", r)

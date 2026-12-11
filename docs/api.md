@@ -5,12 +5,20 @@ the admin UI (Next.js in `web/`) consumes it. Change this file first when the co
 
 - Base URL: `http://127.0.0.1:8080/api/v1` (configurable). In dev, Next.js should proxy
   `/api/*` to the controller (`EM_API_URL`), so the browser stays same-origin.
+  **Use `rewrites` in `next.config` for this, not a route handler**: rewrites stream the body,
+  route handlers buffer it and hit body-size limits on multi-GB dataset uploads.
 - Format: JSON, UTF-8, `snake_case`. Timestamps are RFC 3339 UTC strings. IDs are strings.
 - Auth: `POST /auth/login` sets an HttpOnly session cookie `em_session`. Scripts may use
   `Authorization: Bearer <admin api key>` instead. Every route except `/health` and
   `/auth/login` returns `401` without auth.
 - Errors: non-2xx with `{"error": {"code": "not_found", "message": "human text"}}`.
-  Codes: `bad_request`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `unavailable`, `internal`.
+  Codes: `bad_request`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `rate_limited`, `unavailable`, `internal`.
+- Login limits: 5 failed logins per minute per IP and per username → `429 rate_limited` with a
+  `Retry-After` header (seconds). Show "too many attempts, wait N s".
+- CSRF guard: POST/PUT/DELETE with a body must be `Content-Type: application/json` (or
+  `multipart/form-data` for uploads); bodyless actions may omit it. Anything else, or a request the
+  browser marks `Sec-Fetch-Site: cross-site`, gets `403 forbidden`.
+- `EM_ADMIN_ALLOW_CIDRS` (optional) restricts `/api/v1` to source addresses; others get `403`.
 - Lists: `{"items": [...], "next_cursor": "opaque-or-null"}`; pass `?cursor=` for the next page,
   `?limit=` (default 50, max 500).
 - Live numbers: poll every 2–5 s (no websockets in v1).
@@ -90,8 +98,12 @@ Scan result:
 ```json
 {"host":"a.org","campaign_id":"cp_…","outcome":"http_response","status":200,"final_url":"https://a.org/",
  "ip":"203.0.113.7","headers":{"Server":"nginx"},"wordpress":{"verdict":"verified","version":"6.6.1",
- "evidence":["generator meta"],"components":["plugin:woocommerce"]},"timing":{"total_ms":412},"fetched_at":"…"}
+ "evidence":["generator meta"],"components":["plugin:woocommerce"]},"timing":{"total_ms":412},
+ "tls":{"valid":false,"problem":"expired|not_yet_valid|hostname_mismatch|self_signed","version":"TLS 1.3",
+        "subject":"a.org","issuer":"R11","not_after":"…","sans":["a.org"]},"fetched_at":"…"}
 ```
+TLS certificates are not verified while scanning (so broken sites are still fingerprinted);
+`tls` records the facts instead. `tls` is null for plain-HTTP results, `problem` is omitted when valid.
 WordPress inventory row (one per canonical host, latest observation):
 ```json
 {"host":"a.org","verdict":"verified","version":"6.6.1","components":["plugin:woocommerce","theme:astra"],
@@ -130,17 +142,23 @@ Agent: `{"id","name","droplet_id":123|null,"ip","version","online":true,"last_he
     "id": 4123456, "name": "em-agent-sgp1-01.scan.example.com", "region": "sgp1", "size": "c-4",
     "status": "new|active|off|archive", "ip": "203.0.113.10", "created_at": "…",
     "price_hourly_usd": 0.125, "transfer_tb": 5,
-    "agent": {"id": "ag_…", "online": true, "hosts_per_second": 140.2, "cpu_percent": 75, "net_mbps": {"rx": 140, "tx": 9}}
+    "agent": {"id": "ag_…", "online": true, "hosts_per_second": 140.2, "cpu_percent": 75, "net_mbps": {"rx": 140, "tx": 9}},
+    "agent_stuck": false
   }],
   "cost": {"hourly_usd": 0.75, "month_to_date_usd": 92.1, "projected_month_usd": 540, "budget_monthly_usd": 600},
   "bandwidth": {"pool_tb": 30, "used_tb": 4.2, "projected_tb": 18.0},
+  "autoscale": {"last_error": "droplet limit reached", "last_error_at": "…", "next_attempt_at": "…"},
   "settings": {"autoscale": false, "min": 5, "max": 8, "default_region": "sgp1", "default_size": "c-4", "budget_monthly_usd": 600, "hostname_domain": "scan.example.com"}
 }
 ```
+`agent_stuck: true` = the droplet is older than 10 min and its agent is not online (cloud-init
+failed, or the agent died): highlight the row and offer the "replace" action. `autoscale` fields are
+omitted when the last autoscale attempt succeeded; failures retry with backoff 1→30 min.
+
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/fleet/options` | | `{"regions":[{"slug":"sgp1","name":"Singapore 1","available":true}],"sizes":[{"slug":"c-4","vcpus":4,"memory_mb":8192,"price_hourly_usd":0.125,"price_monthly_usd":84,"transfer_tb":5,"regions":["sgp1"]}]}` |
-| POST | `/fleet/droplets` | `{"count":2,"region":"sgp1","size":"c-4"}` | `202 {"droplets":[…]}` (`409 budget_exceeded` / `409 droplet_limit`) |
+| POST | `/fleet/droplets` | `{"count":2,"region":"sgp1","size":"c-4"}` | `202 {"droplets":[…]}` (`409 budget_exceeded` / `409 droplet_limit`; `409 conflict` = controller setup incomplete, show the message; `400` bad count/size; `502 unavailable` = DigitalOcean API error, message from DO) |
 | DELETE | `/fleet/droplets/{id}` | | `202` |
 | POST | `/fleet/droplets/{id}/actions` | `{"type":"reboot"|"replace"|"upgrade_agent"}` | `202` |
 | POST | `/fleet/scale` | `{"count":8}` | `202 {"creating":2,"deleting":0}` |
