@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// testDB opens a fresh database from $EM_TEST_DATABASE_URL (skips if unset).
+// testDB opens a migrated store in its own schema (skips if
+// $EM_TEST_DATABASE_URL is unset).
 func testDB(t *testing.T) *Store {
 	t.Helper()
 	url := os.Getenv("EM_TEST_DATABASE_URL")
@@ -21,15 +23,23 @@ func testDB(t *testing.T) *Store {
 		t.Skip("EM_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
+	schema := "t_" + strings.TrimPrefix(NewID("x"), "x_")
 	c, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+	if _, err := c.Exec(ctx, `CREATE SCHEMA `+schema); err != nil {
 		t.Fatal(err)
 	}
-	c.Close(ctx)
-	s, err := Open(ctx, url)
+	t.Cleanup(func() { c.Exec(context.Background(), `DROP SCHEMA `+schema+` CASCADE`); c.Close(context.Background()) })
+	sep := " search_path="
+	if strings.Contains(url, "://") {
+		sep = "?search_path="
+		if strings.Contains(url, "?") {
+			sep = "&search_path="
+		}
+	}
+	s, err := Open(ctx, url+sep+schema)
 	if err != nil {
 		t.Fatal(err)
 	}

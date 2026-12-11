@@ -28,28 +28,10 @@ import (
 	"github.com/fahrelop/en-micro/internal/fleet"
 	"github.com/fahrelop/en-micro/internal/fleet/do"
 	"github.com/fahrelop/en-micro/internal/store"
-	"github.com/jackc/pgx/v5"
+	"github.com/fahrelop/en-micro/internal/store/storetest"
 )
 
-func testStore(t *testing.T) *store.Store {
-	url := os.Getenv("EM_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("EM_TEST_DATABASE_URL not set")
-	}
-	ctx := context.Background()
-	c, err := pgx.Connect(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
-	c.Close(ctx)
-	s, err := store.Open(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	return s
-}
+func testStore(t *testing.T) *store.Store { return storetest.Open(t) }
 
 type client struct {
 	t    *testing.T
