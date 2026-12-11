@@ -101,3 +101,6 @@ EM_API_URL=http://127.0.0.1:8080 npm run dev  # real controller
 npm run typecheck && npm run lint && npm test && npm run build
 npm run smoke                                 # Playwright smoke against a running server (BASE_URL, default :3000)
 ```
+
+Rewrites are read at build time: a production build that should talk to the controller needs `EM_API_URL` set during
+`npm run build`.

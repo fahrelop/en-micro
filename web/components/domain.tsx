@@ -98,7 +98,7 @@ export function DataTable<T>({
                 className={cx("border-b border-slate-100 last:border-0", onRowClick && "cursor-pointer hover:bg-slate-50")}
               >
                 {columns.map((c, i) => (
-                  <td key={i} className={cx("px-4 py-2.5 align-middle", c.align === "right" && "text-right tabular-nums", c.className)}>
+                  <td key={i} className={cx("px-4 py-2.5 align-middle", c.align === "right" && "whitespace-nowrap text-right tabular-nums", c.className)}>
                     {c.cell(r)}
                   </td>
                 ))}

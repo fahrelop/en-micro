@@ -251,7 +251,8 @@ function S3Tab({ onDone }: { onDone: () => void }) {
                   placeholder={baseName(o.name)}
                   value={names[o.key] ?? ""}
                   onChange={(e) => setNames((n) => ({ ...n, [o.key]: e.target.value }))}
-                  className="h-7 w-44 text-xs"
+                  small
+                  className="w-44"
                 />
                 <Button size="sm" variant="primary" busy={imp.isPending && imp.variables === o.key} onClick={() => imp.mutate(o.key)}>
                   Import

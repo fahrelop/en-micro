@@ -189,7 +189,7 @@ export function makeSeed(now: number) {
       host, verdict: verified ? "verified" : "probable",
       version: verified && r() < 0.85 ? weighted(r, Object.fromEntries(WP_VERSIONS.map((v, i) => [v, 12 - i]))) : null,
       components: components(r), ip: ip(r), server: r() < 0.9 ? pick(r, SERVERS) : null,
-      first_seen: iso(first), last_seen: iso(Math.min(now, first + int(r, 0, 30) * D)),
+      first_seen: iso(first), last_seen: iso(first + Math.round(r() * (now - first))),
       campaign_id: pick(r, campaigns.slice(0, 3)).id,
     });
   }

@@ -94,7 +94,7 @@ export default function CampaignPage() {
         title="Throughput"
         className="mt-6"
         actions={
-          <Select aria-label="Time window" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="h-7 w-32 text-xs">
+          <Select aria-label="Time window" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} small className="w-32">
             <option value={60}>Last hour</option>
             <option value={360}>Last 6 hours</option>
             <option value={1440}>Last 24 hours</option>

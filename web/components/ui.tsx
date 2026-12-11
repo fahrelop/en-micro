@@ -125,12 +125,13 @@ export function Progress({ value, max, tone = "indigo", className }: { value: nu
 
 const fieldCls =
   "block w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-slate-50";
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={clsx(fieldCls, "h-9", props.className)} />;
+type FieldSize = { small?: boolean };
+export function Input({ small, className, ...rest }: InputHTMLAttributes<HTMLInputElement> & FieldSize) {
+  return <input {...rest} className={clsx(fieldCls, small ? "h-7 text-xs" : "h-9", className)} />;
 }
-export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ small, className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & FieldSize) {
   return (
-    <select {...rest} className={clsx(fieldCls, "h-9 pr-8", className)}>
+    <select {...rest} className={clsx(fieldCls, small ? "h-7 py-0 pl-2 pr-7 text-xs" : "h-9 pr-8", className)}>
       {children}
     </select>
   );

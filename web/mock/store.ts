@@ -301,7 +301,7 @@ export class MockStore {
     const points = [];
     for (let i = minutes - 1; i >= 0; i--) {
       const at = end - i * 60_000;
-      const active = at >= started && at <= finished && !(c.status === "paused" && i < 20);
+      const active = at + 60_000 > started && at <= finished && !(c.status === "paused" && i < 20);
       const n = (hash(c.id + at) % 1000) / 1000;
       const hps = active ? Math.round(base * (0.85 + 0.3 * n) * 10) / 10 : 0;
       points.push({

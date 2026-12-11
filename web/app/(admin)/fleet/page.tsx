@@ -110,7 +110,9 @@ function FleetView({ f }: { f: Fleet }) {
               header: "Droplet",
               cell: (d) => (
                 <div>
-                  <div className="font-medium text-slate-900">{d.name}</div>
+                  <div className="whitespace-nowrap font-medium text-slate-900" title={d.name}>
+                    {d.name.split(".")[0]}
+                  </div>
                   <Mono className="text-slate-400">
                     #{d.id} · {d.ip ?? "IP pending"}
                   </Mono>
@@ -132,7 +134,8 @@ function FleetView({ f }: { f: Fleet }) {
                 <div className="flex justify-end gap-1">
                   <Select
                     aria-label={`Actions for ${d.name}`}
-                    className="h-7 w-28 text-xs"
+                    small
+                    className="w-28"
                     value=""
                     disabled={d.status !== "active"}
                     onChange={(e) => e.target.value && setAction({ d, type: e.target.value as "reboot" | "replace" | "upgrade_agent" })}

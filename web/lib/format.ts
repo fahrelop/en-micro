@@ -15,7 +15,7 @@ export function compact(n: N): string {
   for (const [v, s] of units) {
     if (a >= v) {
       const x = n / v;
-      return `${x.toFixed(Math.abs(x) < 10 ? 1 : 0).replace(/\.0$/, "")}${s}`;
+      return `${x.toFixed(Math.abs(x) < 100 ? 1 : 0).replace(/\.0$/, "")}${s}`;
     }
   }
   return String(Math.round(n));
