@@ -250,7 +250,10 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 		if a, err := netip.ParseAddr(r.IP); err == nil {
 			ip = &a
 		}
-		var headers, wp, timing []byte
+		var headers, wp, timing, tlsInfo []byte
+		if r.TLS != nil {
+			tlsInfo, _ = json.Marshal(r.TLS)
+		}
 		if len(r.Headers) > 0 {
 			headers, _ = json.Marshal(r.Headers)
 		}
@@ -277,10 +280,10 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 		if fetched.IsZero() {
 			fetched = time.Now().UTC()
 		}
-		rows = append(rows, []any{campaignID, r.Host, r.Outcome, status, final, ip, nullJSON(headers), nullJSON(wp), nullJSON(timing), fetched})
+		rows = append(rows, []any{campaignID, r.Host, r.Outcome, status, final, ip, nullJSON(headers), nullJSON(wp), nullJSON(timing), fetched, nullJSON(tlsInfo)})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"res_stage"},
-		[]string{"campaign_id", "host", "outcome", "status", "final_url", "ip", "headers", "wordpress", "timing", "fetched_at"},
+		[]string{"campaign_id", "host", "outcome", "status", "final_url", "ip", "headers", "wordpress", "timing", "fetched_at", "tls"},
 		pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}
@@ -304,7 +307,7 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 	dr, err := tx.Query(ctx, `INSERT INTO results SELECT * FROM res_stage ORDER BY host
 		ON CONFLICT (campaign_id, host) DO UPDATE SET
 		outcome=EXCLUDED.outcome, status=EXCLUDED.status, final_url=EXCLUDED.final_url, ip=EXCLUDED.ip, headers=EXCLUDED.headers,
-		wordpress=EXCLUDED.wordpress, timing=EXCLUDED.timing, fetched_at=EXCLUDED.fetched_at
+		wordpress=EXCLUDED.wordpress, timing=EXCLUDED.timing, fetched_at=EXCLUDED.fetched_at, tls=EXCLUDED.tls
 		RETURNING host, outcome, wordpress->>'verdict', (xmax = 0)`)
 	if err != nil {
 		return err

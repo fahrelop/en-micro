@@ -202,7 +202,7 @@ func TestEndToEnd(t *testing.T) {
 	c.do("POST", "/agents", map[string]string{"name": "test-agent"}, &agentResp)
 	ag := agent.New(agent.Config{ControllerURL: ctl.URL, Token: agentResp.Token, DNSWorkers: 16, HTTPWorkers: 16, BatchSize: 40, Log: log, Resolver: static,
 		FetchOptions: func(fc *fetch.Config) {
-			fc.AllowPrivate, fc.InsecureTLS = true, true
+			fc.AllowPrivate = true
 			fc.DialOverride = func(_, _ string) string { return "127.0.0.1:" + port }
 		}})
 	agentCtx, stopAgent := context.WithCancel(ctx)

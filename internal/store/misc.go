@@ -307,11 +307,12 @@ type ResultRow struct {
 	WordPress  json.RawMessage `json:"wordpress"`
 	Timing     json.RawMessage `json:"timing"`
 	FetchedAt  time.Time       `json:"fetched_at"`
+	TLS        json.RawMessage `json:"tls"`
 }
 
 // ListResults pages results; cursor is the last host.
 func (s *Store) ListResults(ctx context.Context, campaignID, outcome, q string, limit int, cursor string) ([]ResultRow, string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT host,campaign_id,outcome,status,final_url,host(ip) AS ip_s,headers,wordpress,timing,fetched_at FROM results
+	rows, err := s.Pool.Query(ctx, `SELECT host,campaign_id,outcome,status,final_url,host(ip) AS ip_s,headers,wordpress,timing,fetched_at,tls FROM results
 		WHERE ($1='' OR campaign_id=$1) AND ($2='' OR outcome=$2) AND ($3='' OR host LIKE '%'||$3||'%') AND ($4='' OR host>$4)
 		ORDER BY host LIMIT $5`, campaignID, outcome, strings.ToLower(q), cursor, limit+1)
 	if err != nil {

@@ -208,7 +208,7 @@ func bench(ctx context.Context, args []string) error {
 		}
 		hostsList = append(hostsList, h)
 	}
-	f := fetch.New(fetch.Config{Resolver: static, AllowPrivate: true, InsecureTLS: true, Timeout: o.timeout,
+	f := fetch.New(fetch.Config{Resolver: static, AllowPrivate: true, Timeout: o.timeout,
 		DialOverride: func(_, _ string) string { return "127.0.0.1:" + port },
 		Analyzers:    []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components})}})
 	p := pipeline.New(pipeline.Config{DNSWorkers: o.dnsWorkers, HTTPWorkers: o.httpWorkers, PerIPLimit: o.perIP, Resolver: static, Fetcher: f})
