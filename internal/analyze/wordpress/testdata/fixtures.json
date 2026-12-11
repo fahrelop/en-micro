@@ -1,0 +1,14 @@
+[
+  {"file": "classic-theme.html", "target": "acmebakery.example", "final": "https://acmebakery.example/", "verdict": "verified", "version": "6.6.2", "components": ["theme:astra", "plugin:contact-form-7"]},
+  {"file": "generator-removed.html", "target": "kanzlei.example", "final": "https://kanzlei.example/", "verdict": "verified", "version": "6.5.5", "components": ["theme:kanzlei", "plugin:elementor"]},
+  {"file": "woocommerce-shop.html", "target": "shop.example.com", "final": "https://shop.example.com/", "verdict": "verified", "version": "6.7.1", "components": ["plugin:woocommerce", "theme:storefront"]},
+  {"file": "multisite-subdir.html", "target": "uni.example.edu", "final": "https://uni.example.edu/", "verdict": "verified"},
+  {"file": "cdn-offloaded.html", "target": "news.example", "final": "https://news.example/", "verdict": "no_evidence", "note": "assets on a foreign CDN host are not attributable; a known limitation (recall), never a false positive"},
+  {"file": "lookalike-text.html", "target": "blog.example", "final": "https://blog.example/", "verdict": "no_evidence"},
+  {"file": "joomla.html", "target": "joomla.example", "final": "https://joomla.example/", "verdict": "no_evidence"},
+  {"file": "embeds-other-wp.html", "target": "portfolio.example", "final": "https://portfolio.example/", "verdict": "no_evidence"},
+  {"file": "single-upload.html", "target": "static.example", "final": "https://static.example/", "verdict": "probable"},
+  {"file": "static-empty.html", "target": "empty.example", "final": "https://empty.example/", "verdict": "no_evidence"},
+  {"file": "headers-only.html", "target": "headless.example", "final": "https://headless.example/", "headers": {"Link": "<https://headless.example/wp-json/>; rel=\"https://api.w.org/\""}, "verdict": "verified"},
+  {"file": "classic-theme.html", "target": "acmebakery.example", "final": "https://other-host.example/", "verdict": "probable", "note": "redirected to another site: downgrade"}
+]

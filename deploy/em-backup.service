@@ -1,0 +1,10 @@
+[Unit]
+Description=en-micro PostgreSQL backup to S3
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=em
+ExecStart=/opt/en-micro/bin/em-backup.sh
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,23 @@
+# Caddy in front of the controller: automatic Let's Encrypt HTTPS.
+# Replace ctl.example.com, point its DNS A record at this VM, open 80+443.
+# Controller env: EM_TRUST_PROXY=1, EM_PUBLIC_URL=https://ctl.example.com
+# (On AWS you may use an ALB + ACM certificate instead; same env settings.)
+ctl.example.com {
+	encode gzip
+	# Multi-GB dataset uploads: no body limit here; the controller streams them.
+	reverse_proxy 127.0.0.1:8080 {
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+	# Optional: restrict the admin API to your office/VPN (agents use /agent/v1).
+	# @admin {
+	#	path /api/* /metrics
+	#	not remote_ip 203.0.113.0/24
+	# }
+	# respond @admin 403
+	log {
+		output file /var/log/caddy/ctl.access.log
+	}
+}

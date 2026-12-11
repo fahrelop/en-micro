@@ -12,9 +12,17 @@ make build
 install -d /opt/en-micro/bin /var/lib/en-micro /etc/en-micro
 install bin/controller bin/em-agent /opt/en-micro/bin/
 install -m 0644 deploy/em-controller.service /etc/systemd/system/
+install bin/emctl deploy/em-backup.sh /opt/en-micro/bin/
+install -m 0644 deploy/em-controller.service deploy/em-backup.service deploy/em-backup.timer /etc/systemd/system/
 # write /etc/en-micro/controller.env (mode 0600), then:
-systemctl enable --now em-controller
+systemctl enable --now em-controller em-backup.timer
+# HTTPS: install Caddy and use deploy/Caddyfile (or an AWS ALB + ACM certificate)
+set -a; . /etc/en-micro/controller.env; set +a; /opt/en-micro/bin/emctl preflight   # must have 0 FAIL
 ```
+
+Monitoring: `GET /metrics` (Prometheus text, `Authorization: Bearer $EM_ADMIN_API_KEY`) and
+`GET /api/v1/health`. Alert thresholds and the runbook are in `docs/production-readiness.md`;
+the go-live rehearsal is `docs/launch-test.md`.
 
 ### Environment
 
@@ -34,6 +42,9 @@ systemctl enable --now em-controller
 | `EM_DATA_DIR` | | temp space for imports/exports (needs room for the largest dataset) |
 | `EM_AGENT_BINARY` | for fleet | path of the linux/amd64 `em-agent` served to droplets |
 | `EM_SECURE_COOKIE=0` | | only for plain-HTTP local development |
+| `EM_TRUST_PROXY=1` | behind a proxy | use the last `X-Forwarded-For` hop as the client IP (Caddy/ALB) |
+| `EM_ADMIN_ALLOW_CIDRS` | | e.g. `203.0.113.0/24,198.51.100.7`: only these sources may use `/api/v1` and `/metrics` (agents unaffected) |
+| `EM_RESULTS_RETENTION_DAYS` | | default `30`: raw results older than this are pruned hourly (counters and the WordPress inventory are kept); `0` keeps everything |
 
 ## DigitalOcean
 

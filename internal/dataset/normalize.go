@@ -4,6 +4,7 @@ package dataset
 import (
 	"net"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
@@ -15,7 +16,7 @@ var idnaProfile = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.S
 // a.org and www.a.org stay separate targets. IP literals are rejected.
 func Normalize(raw string) (string, bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" || strings.HasPrefix(s, "#") {
+	if s == "" || strings.HasPrefix(s, "#") || !utf8.ValidString(s) {
 		return "", false
 	}
 	if i := strings.Index(s, "://"); i >= 0 {
@@ -47,6 +48,11 @@ func Normalize(raw string) (string, bool) {
 		if label == "" || len(label) > 63 {
 			return "", false
 		}
+	}
+	// The output must be stable: exports are re-imported as datasets, so a
+	// host that does not normalize to itself would silently disappear.
+	if again, err := idnaProfile.ToASCII(ascii); err != nil || again != ascii {
+		return "", false
 	}
 	return ascii, true
 }
