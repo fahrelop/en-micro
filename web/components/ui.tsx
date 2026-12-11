@@ -18,6 +18,18 @@ import {
 export { clsx as cx };
 
 type Variant = "primary" | "secondary" | "danger" | "ghost";
+/** Button look for links (never nest a <button> in an <a>). */
+export function buttonClass(variant: Variant = "secondary", size: "sm" | "md" = "md", className?: string) {
+  return clsx(
+    "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-50",
+    size === "sm" ? "h-7 px-2.5 text-xs" : "h-9 px-3.5 text-sm",
+    variant === "primary" && "bg-indigo-600 text-white hover:bg-indigo-500",
+    variant === "secondary" && "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50",
+    variant === "danger" && "border border-red-200 bg-white text-red-700 hover:bg-red-50",
+    variant === "ghost" && "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+    className,
+  );
+}
 export function Button({
   variant = "secondary",
   size = "md",
@@ -31,15 +43,7 @@ export function Button({
     <button
       {...rest}
       disabled={disabled || busy}
-      className={clsx(
-        "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "h-7 px-2.5 text-xs" : "h-9 px-3.5 text-sm",
-        variant === "primary" && "bg-indigo-600 text-white hover:bg-indigo-500",
-        variant === "secondary" && "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50",
-        variant === "danger" && "border border-red-200 bg-white text-red-700 hover:bg-red-50",
-        variant === "ghost" && "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-        className,
-      )}
+      className={buttonClass(variant, size, className)}
     >
       {busy && <Spinner />}
       {children}
