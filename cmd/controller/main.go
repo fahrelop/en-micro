@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -89,6 +90,9 @@ func run(log *slog.Logger) error {
 		AgentSHA:     agentSHA,
 		TrustProxy:   os.Getenv("EM_TRUST_PROXY") == "1",
 		SecureCookie: os.Getenv("EM_SECURE_COOKIE") != "0",
+	}
+	if srv.AdminAllow, err = api.ParseCIDRs(os.Getenv("EM_ADMIN_ALLOW_CIDRS")); err != nil {
+		return fmt.Errorf("EM_ADMIN_ALLOW_CIDRS: %w", err)
 	}
 	// Imports interrupted by a restart cannot resume: mark them failed.
 	st.Pool.Exec(ctx, `UPDATE datasets SET status='failed', error='interrupted by controller restart' WHERE status='importing'`)

@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fahrelop/en-micro/internal/blob"
@@ -37,6 +39,9 @@ type Server struct {
 	AgentSHA     func() string // its checksum
 	TrustProxy   bool          // honor X-Forwarded-For for agent IPs
 	SecureCookie bool
+	AdminAllow   []netip.Prefix // optional source allowlist for /api/v1 (EM_ADMIN_ALLOW_CIDRS)
+	loginOnce    sync.Once
+	logins       *loginLimiter
 	Log          *slog.Logger
 	// BG is the context for background jobs (imports, exports).
 	BG context.Context
@@ -226,8 +231,11 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 
 func (s *Server) clientIP(r *http.Request) string {
 	if s.TrustProxy {
+		// The last hop is the one our own proxy (Caddy/ALB) appended; earlier
+		// entries are client-controlled and must not be trusted.
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			return strings.TrimSpace(strings.Split(xff, ",")[0])
+			parts := strings.Split(xff, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
 		}
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
@@ -247,6 +255,10 @@ func bearer(r *http.Request) string {
 
 func (s *Server) requireAdmin(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.adminAllowed(r) {
+			writeErr(w, 403, "forbidden", "source address not allowed")
+			return
+		}
 		user := ""
 		if tok := bearer(r); tok != "" && s.AdminAPIKey != "" && subtleEq(tok, s.AdminAPIKey) {
 			user = "api-key"
@@ -257,6 +269,10 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.Handler {
 		}
 		if user == "" {
 			writeErr(w, 401, "unauthorized", "login required")
+			return
+		}
+		if user != "api-key" && !csrfOK(r) {
+			writeErr(w, 403, "forbidden", "state-changing requests must be same-site JSON or multipart")
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), actorKey, user)))
@@ -277,17 +293,42 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if !s.adminAllowed(r) {
+		writeErr(w, 403, "forbidden", "source address not allowed")
+		return
+	}
+	if !csrfOK(r) {
+		writeErr(w, 403, "forbidden", "login must be a same-site JSON request")
+		return
+	}
 	var in struct{ Username, Password string }
 	if err := decode(r, &in); err != nil {
 		s.fail(w, err)
 		return
 	}
+	s.loginOnce.Do(func() {
+		if s.logins == nil {
+			s.logins = newLoginLimiter(5, time.Minute)
+		}
+	})
+	ip := s.clientIP(r)
+	keys := []string{"ip:" + ip, "user:" + strings.ToLower(in.Username)}
+	if blocked, wait := s.logins.blocked(keys...); blocked {
+		w.Header().Set("Retry-After", fmt.Sprint(int(wait.Seconds())+1))
+		writeErr(w, 429, "rate_limited", "too many failed logins; try again later")
+		return
+	}
 	tok, err := s.Store.Login(r.Context(), in.Username, in.Password, 7*24*time.Hour)
 	if err != nil {
+		if s.logins.fail(keys...) {
+			s.Store.Audit(r.Context(), in.Username, "auth.lockout", "", map[string]string{"ip": ip})
+			s.Log.Warn("login lockout", "user", in.Username, "ip", ip)
+		}
 		time.Sleep(300 * time.Millisecond) // slow down guessing
 		writeErr(w, 401, "unauthorized", "invalid username or password")
 		return
 	}
+	s.logins.reset(keys...)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: s.SecureCookie, SameSite: http.SameSiteLaxMode, MaxAge: 7 * 24 * 3600})
 	s.Store.Audit(r.Context(), in.Username, "auth.login", "", map[string]string{"ip": s.clientIP(r)})
 	writeJSON(w, 200, map[string]any{"user": map[string]string{"username": in.Username}})

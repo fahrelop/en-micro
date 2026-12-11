@@ -41,6 +41,10 @@ modprobe nf_conntrack || true
 sysctl --system >/dev/null || true
 
 THREADS=$(nproc)
+# Cache ~10% of RAM (msg 1/3, rrset 2/3) so small droplets don't OOM.
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+MSG_MB=$(( MEM_MB / 30 )); [ "$MSG_MB" -lt 16 ] && MSG_MB=16
+RRSET_MB=$(( MSG_MB * 2 ))
 cat >/etc/unbound/unbound.conf.d/em-agent.conf <<EOF
 server:
   interface: 127.0.0.1
@@ -50,8 +54,8 @@ server:
   so-reuseport: yes
   outgoing-range: 8192
   num-queries-per-thread: 4096
-  msg-cache-size: 256m
-  rrset-cache-size: 512m
+  msg-cache-size: ${MSG_MB}m
+  rrset-cache-size: ${RRSET_MB}m
   cache-min-ttl: 300
   infra-host-ttl: 300
   serve-expired: yes
