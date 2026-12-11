@@ -47,21 +47,21 @@ type Timings struct {
 
 // Result of fetching one host.
 type Result struct {
-	Host       string             `json:"host"`
-	Outcome    string             `json:"outcome"`
-	Status     int                `json:"status,omitempty"`
-	FinalURL   string             `json:"final_url,omitempty"`
-	IP         string             `json:"ip,omitempty"`
-	Headers    map[string]string  `json:"headers,omitempty"`
-	Redirects  []string           `json:"redirects,omitempty"`
-	Bytes      int64              `json:"bytes"`
-	Truncated  bool               `json:"truncated,omitempty"`
-	EarlyExit  bool               `json:"early_exit,omitempty"`
-	Fallback   bool               `json:"http_fallback,omitempty"`
-	Error      string             `json:"error,omitempty"`
-	Findings   []analyze.Finding  `json:"findings,omitempty"`
-	Timing     Timings            `json:"timing"`
-	FetchedAt  time.Time          `json:"fetched_at"`
+	Host      string            `json:"host"`
+	Outcome   string            `json:"outcome"`
+	Status    int               `json:"status,omitempty"`
+	FinalURL  string            `json:"final_url,omitempty"`
+	IP        string            `json:"ip,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Redirects []string          `json:"redirects,omitempty"`
+	Bytes     int64             `json:"bytes"`
+	Truncated bool              `json:"truncated,omitempty"`
+	EarlyExit bool              `json:"early_exit,omitempty"`
+	Fallback  bool              `json:"http_fallback,omitempty"`
+	Error     string            `json:"error,omitempty"`
+	Findings  []analyze.Finding `json:"findings,omitempty"`
+	Timing    Timings           `json:"timing"`
+	FetchedAt time.Time         `json:"fetched_at"`
 }
 
 // Config for a Fetcher.
