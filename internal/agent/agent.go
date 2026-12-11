@@ -5,6 +5,7 @@ package agent
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -74,11 +75,12 @@ type Agent struct {
 	blocks map[int64]*block
 	order  []int64 // feeding order
 
-	pl      *pipeline.Pipeline
-	plWP    *pipeline.Pipeline // components variant
-	remote  api.AgentConfig
-	uploads chan uploadJob
-	done    atomic.Int64
+	resolver dnsx.Resolver // one cache shared by both pipelines
+	pl       *pipeline.Pipeline
+	plWP     *pipeline.Pipeline // components variant
+	remote   api.AgentConfig
+	uploads  chan uploadJob
+	done     atomic.Int64
 }
 
 type uploadJob struct {
@@ -125,10 +127,20 @@ func selfSHA() string {
 // call POSTs JSON and decodes the answer. It returns the HTTP status.
 func (a *Agent) call(ctx context.Context, method, path string, in, out any) (int, error) {
 	var body io.Reader
+	gzipped := false
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return 0, err
+		}
+		// Uploads are DigitalOcean outbound traffic (billed against the
+		// bandwidth pool): compress anything non-trivial (~10x for results).
+		if len(b) > 1024 {
+			var zb bytes.Buffer
+			zw, _ := gzip.NewWriterLevel(&zb, gzip.BestSpeed)
+			zw.Write(b)
+			zw.Close()
+			b, gzipped = zb.Bytes(), true
 		}
 		body = bytes.NewReader(b)
 	}
@@ -138,6 +150,9 @@ func (a *Agent) call(ctx context.Context, method, path string, in, out any) (int
 	}
 	req.Header.Set("Authorization", "Bearer "+a.cfg.Token)
 	req.Header.Set("Content-Type", "application/json")
+	if gzipped {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
 	resp, err := a.http.Do(req)
 	if err != nil {
 		return 0, err
@@ -172,10 +187,7 @@ func retry(ctx context.Context, fn func() (permanent bool, err error)) error {
 }
 
 func (a *Agent) newPipeline(components bool) *pipeline.Pipeline {
-	resolver := a.cfg.Resolver
-	if resolver == nil {
-		resolver = dnsx.New(dnsx.Config{Concurrency: a.cfg.DNSWorkers * 2})
-	}
+	resolver := a.resolver
 	fc := fetch.Config{
 		Resolver: resolver, UserAgent: a.remote.UserAgent,
 		Timeout:   time.Duration(a.remote.TimeoutMS) * time.Millisecond,
@@ -215,6 +227,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer cancel(nil)
 	// Two pipelines share the process: plugin/theme collection reads whole
 	// pages, so campaigns that need it do not slow the fast path.
+	a.resolver = a.cfg.Resolver
+	if a.resolver == nil {
+		a.resolver = dnsx.New(dnsx.Config{Concurrency: a.cfg.DNSWorkers * 2})
+	}
 	a.pl = a.newPipeline(false)
 	a.plWP = a.newPipeline(true)
 	var wg sync.WaitGroup

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 
@@ -23,6 +25,16 @@ func (s *Server) requireAgent(h agentHandler) http.Handler {
 		if err != nil {
 			writeErr(w, 401, "unauthorized", "invalid or revoked agent token")
 			return
+		}
+		if r.Header.Get("Content-Encoding") == "gzip" {
+			zr, err := gzip.NewReader(http.MaxBytesReader(w, r.Body, 64<<20))
+			if err != nil {
+				writeErr(w, 400, "bad_request", "invalid gzip body")
+				return
+			}
+			defer zr.Close()
+			r.Body = io.NopCloser(zr) // decompressed size is bounded by the handlers' MaxBytesReader
+			r.Header.Del("Content-Encoding")
 		}
 		h(w, r, id)
 	})
