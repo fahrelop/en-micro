@@ -158,7 +158,7 @@ omitted when the last autoscale attempt succeeded; failures retry with backoff 1
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/fleet/options` | | `{"regions":[{"slug":"sgp1","name":"Singapore 1","available":true}],"sizes":[{"slug":"c-4","vcpus":4,"memory_mb":8192,"price_hourly_usd":0.125,"price_monthly_usd":84,"transfer_tb":5,"regions":["sgp1"]}]}` |
-| POST | `/fleet/droplets` | `{"count":2,"region":"sgp1","size":"c-4"}` | `202 {"droplets":[…]}` (`409 budget_exceeded` / `409 droplet_limit`) |
+| POST | `/fleet/droplets` | `{"count":2,"region":"sgp1","size":"c-4"}` | `202 {"droplets":[…]}` (`409 budget_exceeded` / `409 droplet_limit`; `409 conflict` = controller setup incomplete, show the message; `400` bad count/size; `502 unavailable` = DigitalOcean API error, message from DO) |
 | DELETE | `/fleet/droplets/{id}` | | `202` |
 | POST | `/fleet/droplets/{id}/actions` | `{"type":"reboot"|"replace"|"upgrade_agent"}` | `202` |
 | POST | `/fleet/scale` | `{"count":8}` | `202 {"creating":2,"deleting":0}` |

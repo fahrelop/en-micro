@@ -11,7 +11,7 @@ Status: **fixed** = code and test exist; **mitigated** = partly handled, watch i
 | # | Risk | Impact | Status / mitigation | Test or check |
 |---|---|---|---|---|
 | R1 | Retried or duplicate result batches double-count | Wrong dashboard and campaign numbers | fixed: idempotent upsert + deltas | `TestCountersIdempotent`, `emctl verify-campaign` |
-| R2 | Agent dies holding leases | Blocks stuck | fixed: 120 s lease, renewed by heartbeat; expiry loop every 15 s; max 5 attempts | `TestLeaseExpiryAndStop` |
+| R2 | Agent dies holding leases | Blocks stuck | fixed: 120 s lease, renewed by heartbeat; expiry loop every 15 s; max 5 attempts | `TestLeaseExpiryAndStop`, `TestFailureAgentDiesControllerRestarts` |
 | R3 | Stale agent overwrites a re-leased block | Corrupted results | fixed: generation fencing → 409 | `TestCountersIdempotent`, e2e |
 | R4 | Counter rows contend at fleet scale | Slow ingest, lease expiries | mitigated: sorted batch upserts. Load test: ~45k results/s with 32 simulated agents on a 4-vCPU box (see §5). The counter row lock is the ceiling. | `emctl loadtest` |
 | R5 | Results table fills the disk (~600 B/host incl. domains, ~7 GB per 12 M-host campaign) | DB down | mitigated: `EM_RESULTS_RETENTION_DAYS` (default 30) prunes hourly; inventory and counters kept; disk alert at 80% | alert A5 |
@@ -34,6 +34,8 @@ Status: **fixed** = code and test exist; **mitigated** = partly handled, watch i
 | R22 | Lost database | Lost inventory | mitigated: nightly `pg_dump` (without raw results) to S3; restore test | `deploy/em-backup.*` |
 | R23 | Agent binary rollout breaks every droplet | Fleet down | mitigated: checksum-verified download; roll back by restoring the old binary (agents follow the checksum) | runbook §4.7 |
 | R24 | Load test was run on one box (controller, DB and load generator share 4 vCPUs) | Real ceiling unknown | open: re-run on the production VM during the rehearsal | launch test |
+| R26 | Operator-fixable errors shown as "internal error" | Slow incident response | fixed: fleet errors wrapped (`ErrInvalid` 400 / `ErrSetup` 409), DO errors 502 with DO's message | `TestFailureDigitalOceanErrors` |
+| R27 | Dataset format quirks (`;` CSV, BOM, CRLF, gzip) | Silent empty imports | fixed; empty or all-invalid files fail with "no valid domains found" | `TestFailureImportEdgeCases` |
 | R25 | Single controller VM | Downtime stops scanning (agents retry) | accepted for MVP; agents back off and resume | — |
 
 ## 2. Metrics (`GET /metrics`, Prometheus text, admin auth)

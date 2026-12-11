@@ -39,6 +39,7 @@ type Preview struct {
 	Columns         []string   `json:"columns"`
 	Rows            [][]string `json:"rows"`
 	SuggestedColumn string     `json:"suggested_column"`
+	sep             rune       // CSV separator detected from the raw lines
 }
 
 func open(path string) (io.ReadCloser, bool, error) {
@@ -57,12 +58,21 @@ func open(path string) (io.ReadCloser, bool, error) {
 		return struct {
 			io.Reader
 			io.Closer
-		}{gz, f}, true, nil
+		}{skipBOM(bufio.NewReaderSize(gz, 1<<20)), f}, true, nil
 	}
 	return struct {
 		io.Reader
 		io.Closer
-	}{br, f}, false, nil
+	}{skipBOM(br), f}, false, nil
+}
+
+// skipBOM drops a leading UTF-8 byte order mark (Excel CSV exports), which
+// would otherwise glue itself to the first header or domain.
+func skipBOM(br *bufio.Reader) *bufio.Reader {
+	if b, _ := br.Peek(3); len(b) == 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf {
+		br.Discard(3)
+	}
+	return br
 }
 
 // Detect guesses the format from a file name hint and the first lines.
@@ -119,6 +129,7 @@ func MakePreview(path, nameHint string) (Preview, error) {
 	switch p.Format {
 	case FormatCSV:
 		c := csvReader(strings.NewReader(strings.Join(head, "\n")), strings.Join(head, "\n"))
+		p.sep = c.Comma
 		c.ReuseRecord = false
 		recs, _ := c.ReadAll()
 		if len(recs) == 0 {
@@ -213,11 +224,8 @@ func OpenRows(path, nameHint, column string) (*Rows, error) {
 			rc.Close()
 			return nil, fmt.Errorf("column %q not found", column)
 		}
-		sample := ""
-		if len(pv.Rows) > 0 {
-			sample = strings.Join(pv.Rows[0], ",")
-		}
-		c := csvReader(rc, sample)
+		c := csvReader(rc, "")
+		c.Comma = pv.sep // must match the preview's detection
 		skipHeader := !strings.HasPrefix(pv.Columns[0], "column_")
 		r.next = func() (string, error) {
 			rec, err := c.Read()

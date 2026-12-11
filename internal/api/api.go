@@ -167,8 +167,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeErr(w, 409, "budget_exceeded", err.Error())
 	case errors.Is(err, fleet.ErrLimit):
 		writeErr(w, 409, "droplet_limit", err.Error())
-	case errors.Is(err, fleet.ErrNotConfigured):
+	case errors.Is(err, fleet.ErrNotConfigured), errors.Is(err, fleet.ErrSetup):
 		writeErr(w, 409, "conflict", err.Error())
+	case errors.Is(err, fleet.ErrInvalid):
+		writeErr(w, 400, "bad_request", err.Error())
 	case errors.As(err, &doErr):
 		writeErr(w, 502, "unavailable", doErr.Error())
 	case errors.Is(err, errBadRequest):

@@ -32,6 +32,11 @@ var (
 	ErrBudget        = errors.New("budget_exceeded")
 	ErrLimit         = errors.New("droplet_limit")
 	ErrNotConfigured = errors.New("DigitalOcean token not configured")
+	// ErrInvalid wraps bad input (400); ErrSetup wraps controller
+	// misconfiguration the operator must fix (409). Both carry a message
+	// meant for the UI, never "internal error".
+	ErrInvalid = errors.New("invalid request")
+	ErrSetup   = errors.New("controller setup incomplete")
 )
 
 // Settings are operator fleet settings.
@@ -99,7 +104,7 @@ func New(cfg Config) *Manager {
 
 func (m *Manager) aead() (cipher.AEAD, error) {
 	if m.cfg.SecretKey == "" {
-		return nil, errors.New("EM_SECRET_KEY is required to store the DigitalOcean token")
+		return nil, fmt.Errorf("%w: EM_SECRET_KEY is required to store the DigitalOcean token", ErrSetup)
 	}
 	k := sha256.Sum256([]byte(m.cfg.SecretKey))
 	b, _ := aes.NewCipher(k[:])
@@ -143,11 +148,11 @@ func (m *Manager) token(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if len(raw) < g.NonceSize() {
-		return "", errors.New("stored token corrupt")
+		return "", fmt.Errorf("%w: stored token corrupt; paste the token again", ErrSetup)
 	}
 	pt, err := g.Open(nil, raw[:g.NonceSize()], raw[g.NonceSize():], []byte("do_token"))
 	if err != nil {
-		return "", errors.New("stored token cannot be decrypted (EM_SECRET_KEY changed?)")
+		return "", fmt.Errorf("%w: stored token cannot be decrypted (EM_SECRET_KEY changed?); paste the token again", ErrSetup)
 	}
 	return string(pt), nil
 }
@@ -176,7 +181,7 @@ func (m *Manager) GetSettings(ctx context.Context) (Settings, error) {
 // PutSettings saves settings (partial JSON is merged by the caller).
 func (m *Manager) PutSettings(ctx context.Context, s Settings) error {
 	if s.Min < 0 || s.Max < s.Min || s.Max > 200 {
-		return errors.New("invalid min/max")
+		return fmt.Errorf("%w: invalid min/max", ErrInvalid)
 	}
 	m.invalidate()
 	return m.cfg.Store.PutJSON(ctx, "fleet", s)
@@ -427,10 +432,10 @@ func maxTime(a, b time.Time) time.Time {
 // Create provisions count droplets with bootstrapped agents.
 func (m *Manager) Create(ctx context.Context, count int, region, size, actor string) ([]DropletView, error) {
 	if count < 1 || count > 50 {
-		return nil, errors.New("count must be 1..50")
+		return nil, fmt.Errorf("%w: count must be 1..50", ErrInvalid)
 	}
 	if m.cfg.PublicURL == "" {
-		return nil, errors.New("EM_PUBLIC_URL is not set: droplets could not reach the controller")
+		return nil, fmt.Errorf("%w: EM_PUBLIC_URL is not set: droplets could not reach the controller", ErrSetup)
 	}
 	c, err := m.client(ctx)
 	if err != nil {
@@ -457,7 +462,7 @@ func (m *Manager) Create(ctx context.Context, count int, region, size, actor str
 		}
 	}
 	if sz == nil {
-		return nil, fmt.Errorf("unknown or unavailable size %q", size)
+		return nil, fmt.Errorf("%w: unknown or unavailable size %q", ErrInvalid, size)
 	}
 	acct, err := c.GetAccount(ctx)
 	if err != nil {
@@ -481,7 +486,7 @@ func (m *Manager) Create(ctx context.Context, count int, region, size, actor str
 	}
 	sha := m.cfg.AgentSHA256()
 	if sha == "" {
-		return nil, errors.New("agent binary not available on the controller (EM_AGENT_BINARY)")
+		return nil, fmt.Errorf("%w: agent binary not available on the controller (EM_AGENT_BINARY)", ErrSetup)
 	}
 	var out []DropletView
 	for i := 0; i < count; i++ {
@@ -580,7 +585,7 @@ func (m *Manager) Act(ctx context.Context, id int64, typ, actor string) error {
 		}
 		return m.Delete(ctx, id, actor)
 	}
-	return fmt.Errorf("unknown action %q", typ)
+	return fmt.Errorf("%w: unknown action %q", ErrInvalid, typ)
 }
 
 // Scale grows or shrinks the fleet to count droplets.

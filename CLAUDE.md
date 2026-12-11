@@ -96,12 +96,21 @@ online.
 | X-Forwarded-For first entry is client-controlled: use the last hop | `api.TestAdminAllowAndClientIP` |
 | Unbound cache sized for big droplets would OOM small ones | `fleet.TestUserDataIsValidBash` |
 | Autoscale retried a failing create every minute | `fleet.TestAutoscaleBackoff` |
+| `;`-separated CSV previewed fine but imported 0 rows (OpenRows re-detected the separator from comma-joined preview rows) | `TestFailureImportEdgeCases` |
+| Excel BOM glued to the first header/domain | `TestFailureImportEdgeCases` |
+| Fleet misconfiguration (no agent binary, no public URL, bad size) answered `500 internal error`, hiding the cause | `TestFailureDigitalOceanErrors` |
 | Invalid UTF-8 produced a punycode host that did not normalize to itself (export → re-import lost it) | `FuzzNormalize` corpus `testdata/fuzz/FuzzNormalize/81336eb74822fbd1` |
+
+Failure-injection tests live in `internal/api/failure_test.go` (scripted fake agent, harness
+with controller restart, S3 fault injection, fake DO). Add new incident reproductions there.
 
 ## Working rules
 
 - **Every production bug gets a failing test first**, then the fix, then a row in the table
   above and in `docs/production-readiness.md`.
+- Errors the operator can fix must reach the UI with a message: wrap them in a sentinel that
+  `api.fail` maps to 4xx (`fleet.ErrInvalid` → 400, `fleet.ErrSetup` → 409). A bare
+  `errors.New` becomes `500 internal error`.
 - Run `make test-db` before every push. CI runs vet, race tests with PostgreSQL, and fuzzing.
 - Keep the agent protocol backward compatible within a release. Old agents get upgraded by
   checksum on heartbeat, but during a rollout both versions talk to the controller.
