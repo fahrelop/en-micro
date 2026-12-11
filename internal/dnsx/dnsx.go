@@ -53,11 +53,11 @@ func IsNotFound(err error) bool {
 
 // Config for a Cache.
 type Config struct {
-	Servers     []string      // host:port; default from $EM_DNS_SERVERS or resolv.conf
-	Concurrency int           // in-flight queries; default 2048
-	Timeout     time.Duration // per query; default 1.5s
-	MaxEntries  int           // default 65536
-	AllowPrivate bool         // tests/benchmarks only
+	Servers      []string      // host:port; default from $EM_DNS_SERVERS or resolv.conf
+	Concurrency  int           // in-flight queries; default 2048
+	Timeout      time.Duration // per query; default 1.5s
+	MaxEntries   int           // default 65536
+	AllowPrivate bool          // tests/benchmarks only
 }
 
 type entry struct {
