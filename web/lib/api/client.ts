@@ -1,6 +1,5 @@
 // Typed fetch wrapper for the Admin API v1. The base is relative (/api/v1) so the
-// browser stays same-origin: Next.js proxies it to the controller when EM_API_URL
-// is set, and serves the mock otherwise.
+// browser stays same-origin: Next.js proxies it to the controller (EM_API_URL).
 import type { z } from "zod";
 import { ApiErrorBody } from "./schemas";
 

@@ -79,8 +79,8 @@ export default function DatasetPage() {
             rows={[
               ["Created", dateTime(d.created_at)],
               ["Ready", dateTime(d.ready_at)],
-              ["SHA-256", <Mono key="sha" className="break-all">{d.sha256}</Mono>],
-              ["S3 key", <Mono key="s3" className="break-all">{d.s3_key}</Mono>],
+              ["SHA-256", <Mono key="sha" className="break-all">{d.sha256 ?? "—"}</Mono>],
+              ["S3 key", <Mono key="s3" className="break-all">{d.s3_key ?? "—"}</Mono>],
               [
                 "Provenance",
                 <span key="prov" className="space-x-3">

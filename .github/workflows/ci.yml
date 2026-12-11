@@ -27,3 +27,70 @@ jobs:
         with: {go-version-file: go.mod}
       - run: go test ./internal/dataset -run '^$' -fuzz FuzzNormalize -fuzztime 60s
       - run: go test ./internal/analyze/wordpress -run '^$' -fuzz FuzzAnalyzer -fuzztime 60s
+  web:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: web}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+  # The real stack: controller + PostgreSQL + built UI; contract and browser smoke tests.
+  integration:
+    runs-on: ubuntu-latest
+    needs: [test, web]
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_USER: em, POSTGRES_PASSWORD: em, POSTGRES_DB: em}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      EM_DATABASE_URL: postgres://em:em@127.0.0.1:5432/em?sslmode=disable
+      EM_LISTEN: 127.0.0.1:8080
+      EM_PUBLIC_URL: https://ctl.example.com
+      EM_ADMIN_USER: admin
+      EM_ADMIN_PASSWORD: ci-admin-password-123
+      EM_ADMIN_API_KEY: ci-admin-api-key-0123456789abcdef0123456789
+      EM_SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+      EM_STORAGE: local
+      EM_STORAGE_DIR: /tmp/em/objects
+      EM_DATA_DIR: /tmp/em/data
+      EM_AGENT_BINARY: bin/em-agent
+      EM_SECURE_COOKIE: "0"
+      EM_URL: http://127.0.0.1:8080
+      EM_API_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json}
+      - run: make build
+      - name: start controller
+        run: |
+          nohup bin/controller > /tmp/controller.log 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:8080/api/v1/health && break; sleep 1; done
+      - name: seed (simulated agents upload results)
+        run: bin/emctl loadtest -agents 4 -hosts 20000 -duration 2m
+      - name: build and start UI
+        working-directory: web
+        run: |
+          npm ci && npm run build
+          nohup npm start > /tmp/web.log 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:3000/login >/dev/null && break; sleep 1; done
+      - name: contract test
+        working-directory: web
+        run: npx vitest run lib/api/contract.live.test.ts
+        env: {EM_LIVE_URL: "http://127.0.0.1:3000", EM_LIVE_KEY: ci-admin-api-key-0123456789abcdef0123456789}
+      - name: browser smoke test
+        working-directory: web
+        run: |
+          npm i --no-save playwright && npx playwright install --with-deps chromium
+          npm run smoke
+        env: {BASE_URL: "http://127.0.0.1:3000"}
+      - if: failure()
+        run: tail -100 /tmp/controller.log /tmp/web.log

@@ -1,8 +1,8 @@
 # Internet Map admin UI: plan
 
 The admin UI is the operator console for the scanner. It consumes the Admin API v1 contract in
-[`docs/api.md`](api.md) and lives in [`web/`](../web). Until the Go controller (`cmd/controller`)
-exists, it runs against a built-in mock API that returns records shaped exactly like the contract's.
+[`docs/api.md`](api.md) and lives in [`web/`](../web). It always runs against the real Go controller
+(`cmd/controller`); the early mock API was removed when the backend landed.
 
 Scope: datasets, campaigns, results, WordPress inventory, exports, agents, the DigitalOcean fleet,
 scanner settings, opt-out and audit. Billing (`/billing/*`) is reserved by the contract and not built.
@@ -17,13 +17,14 @@ A public, Shodan-style search UI is out of scope until the backend defines its A
 | Data | TanStack Query 5. Live views poll with `refetchInterval` (2 s, 3 s or 5 s), and mutations invalidate queries |
 | Types | zod schemas per contract object (`web/lib/api/schemas.ts`); TS types are inferred |
 | Charts | Recharts for time series; plain HTML bars for breakdowns |
-| Tests | Vitest (unit and mock-contract), Playwright smoke (`web/scripts/smoke.mjs`) |
+| Tests | Vitest (unit + live contract against a real controller), Playwright smoke (`web/scripts/smoke.mjs`) |
 
 ## How the UI talks to the backend
 
 ```
-browser ──/api/v1/*──► Next.js ──┬─ EM_API_URL set   → rewrite to ${EM_API_URL}/api/v1/*  (real controller)
-                                 └─ EM_API_URL unset → app/api/v1/[...path]/route.ts     (mock API)
+production:  browser ──/api/*──► Caddy ──► controller        (same domain; deploy/Caddyfile)
+             browser ──/*──────► Caddy ──► Next.js (UI)
+development: browser ──/api/*──► Next.js ──rewrite──► ${EM_API_URL}  (EM_API_URL is required)
 ```
 
 - The browser only calls same-origin `/api/v1/...`, so the `em_session` HttpOnly cookie works without CORS.
@@ -65,42 +66,29 @@ browser ──/api/v1/*──► Next.js ──┬─ EM_API_URL set   → rewri
 | `/settings` | `/settings`, `/optout` | Scanner politeness settings; opt-out list |
 | `/audit` | `/audit` | Paginated audit log |
 
-## Mock API (`web/mock/`)
-
-- It's deterministic seed data: 6 datasets, 5 campaigns in every interesting state, 6 droplets and 7 agents (one offline), a
-  2,000-row WordPress inventory sample and 5,000 scan results.
-- Outcome names come from `internal/fetch/fetch.go`, and verdicts from `internal/analyze/analyze.go`.
-- State advances on each request. Running campaigns progress (mock time runs `EM_MOCK_SPEED`×, default 20), and imports,
-  new droplets, exports, queued and stopping campaigns finish after a few seconds.
-- It implements every route in `docs/api.md`, including auth, filters, pagination, CSV export, multipart preview/upload and the `409`s.
-- Every mock response is validated against the zod schemas (`EM_MOCK_VALIDATE=0` turns this off), so contract drift
-  shows up in tests.
-- Dev credentials: `admin` / `admin` (`EM_MOCK_USER`, `EM_MOCK_PASS`). The bearer key is `em_mock_admin_key`.
-
-## Contract notes for the backend session
+## Contract notes (resolved; enforced by `web/lib/api/contract.live.test.ts`)
 
 1. **Result `timing`.** `docs/api.md` shows `{"total_ms": 412}`, but `fetch.Result.Timing` serialises
    `dns_ms`, `connect_ms`, `tls_ms`, `ttfb_ms` and `total_ms`. The UI accepts any subset and shows a breakdown when present.
-   Please confirm the full set is sent.
+   The full set is sent when measured; DNS failures send `{}`.
 2. **Nullable fields.** The UI treats these as nullable: `dataset.ready_at` and `error`; `campaign.eta_seconds`,
    `started_at` and `finished_at`; result `status`, `final_url`, `ip`, `headers` and `wordpress` (absent for non-HTTP
    outcomes); inventory `version`, `ip` and `server`; export `domains`, `bytes`, `sha256` and `s3_key` until verified;
-   `agent.last_heartbeat`; `fleet.account` when not configured; `droplet.ip` while `new`; `droplet.agent`.
+   `agent.last_heartbeat`; `fleet.account` when not configured; `droplet.agent`; dataset `sha256` and `s3_key`
+   until stored; `month_to_date_usd` when the DigitalOcean token lacks billing scope. Agents that have not sent a
+   heartbeat yet report `ip: ""`, `version: ""` and zeroed `concurrency`/`net_mbps`.
 3. **Fleet when no token is set.** The UI expects `GET /fleet` to return `configured: false` with an empty `droplets`, and shows
-   token setup first. Fleet mutations should answer `409 not_configured`.
-4. **`/wordpress/summary` versions.** The UI groups by whatever `version` strings arrive. The mock buckets by
-   major.minor (`6.6`) and uses `unknown` for rows without a version.
+   token setup first. Fleet mutations answer `409 conflict` with the reason.
+4. **`/wordpress/summary` versions.** The UI groups by whatever `version` strings arrive.
 
 ## Running
 
 ```bash
 cd web
 npm install
-npm run dev                                   # mock API, http://localhost:3000 (admin / admin)
-EM_API_URL=http://127.0.0.1:8080 npm run dev  # real controller
-npm run typecheck && npm run lint && npm test && npm run build
-npm run smoke                                 # Playwright smoke against a running server (BASE_URL, default :3000)
+EM_API_URL=http://127.0.0.1:8080 npm run dev  # http://localhost:3000, needs a running controller
+npm run typecheck && npm run lint && npm test && EM_API_URL=http://127.0.0.1:8080 npm run build
+EM_ADMIN_USER=admin EM_ADMIN_PASSWORD=… npm run smoke   # Playwright smoke against a running UI + controller
 ```
 
-Rewrites are read at build time: a production build that should talk to the controller needs `EM_API_URL` set during
-`npm run build`.
+Rewrites are read at build time, so `EM_API_URL` must be set during `npm run build` (the build fails without it).

@@ -7,7 +7,8 @@ import {
   Badge, Button, Card, Checkbox, ConfirmDialog, Dialog, ErrorNote, Field, Input, PageHeader, Progress, Select, Stat, useToast,
 } from "@/components/ui";
 import { DataTable, Mono, OnlineBadge, StatusBadge } from "@/components/domain";
-import { ago, rate, usd } from "@/lib/format";
+import { ago, dateTime, rate, usd } from "@/lib/format";
+
 
 const FLEET_KEYS = [keys.fleet, keys.agents, keys.stats];
 
@@ -54,6 +55,7 @@ function FleetView({ f }: { f: Fleet }) {
 
   const over = f.cost.projected_month_usd > f.cost.budget_monthly_usd;
   const online = f.droplets.filter((d) => d.agent?.online).length;
+  const stuck = f.droplets.filter((d) => d.agent_stuck).length;
 
   return (
     <>
@@ -75,6 +77,22 @@ function FleetView({ f }: { f: Fleet }) {
           </>
         }
       />
+
+      {f.error && <ErrorNote className="mb-4" error={`DigitalOcean API: ${f.error}`} />}
+      {f.autoscale?.last_error && (
+        <ErrorNote
+          className="mb-4"
+          error={`Autoscale failed${f.autoscale.last_error_at ? ` ${ago(f.autoscale.last_error_at)}` : ""}: ${f.autoscale.last_error}${
+            f.autoscale.next_attempt_at ? ` · next attempt ${dateTime(f.autoscale.next_attempt_at)}` : ""
+          }`}
+        />
+      )}
+      {stuck > 0 && (
+        <ErrorNote
+          className="mb-4"
+          error={`${stuck} droplet${stuck > 1 ? "s have" : " has"} no online agent 10 minutes after creation (boot or download failed). Use "Replace" on the flagged rows.`}
+        />
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Cost / hour" value={usd(f.cost.hourly_usd)} sub={`${f.droplets.length} droplets · ${online} agents online`} />
@@ -114,14 +132,26 @@ function FleetView({ f }: { f: Fleet }) {
                     {d.name.split(".")[0]}
                   </div>
                   <Mono className="text-slate-400">
-                    #{d.id} · {d.ip ?? "IP pending"}
+                    #{d.id} · {d.ip || "IP pending"}
                   </Mono>
                 </div>
               ),
             },
             { header: "Status", cell: (d) => <StatusBadge status={d.status} /> },
             { header: "Region / size", cell: (d) => <span className="text-slate-600">{d.region} · {d.size}</span> },
-            { header: "Agent", cell: (d) => (d.agent ? <OnlineBadge online={d.agent.online} /> : <span className="text-xs text-slate-400">waiting</span>) },
+            {
+              header: "Agent",
+              cell: (d) =>
+                d.agent_stuck ? (
+                  <Badge tone="red" dot>
+                    stuck
+                  </Badge>
+                ) : d.agent ? (
+                  <OnlineBadge online={d.agent.online} />
+                ) : (
+                  <span className="text-xs text-slate-400">waiting</span>
+                ),
+            },
             { header: "Hosts/s", align: "right", cell: (d) => (d.agent?.online ? rate(d.agent.hosts_per_second) : "—") },
             { header: "CPU", align: "right", cell: (d) => (d.agent?.online ? `${Math.round(d.agent.cpu_percent)}%` : "—") },
             { header: "Net rx", align: "right", cell: (d) => (d.agent?.online ? `${rate(d.agent.net_mbps.rx, 0)} Mbps` : "—") },

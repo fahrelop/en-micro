@@ -1,7 +1,7 @@
 # en-micro backend
 TEST_DB ?= host=/var/tmp/empg port=5433 user=em dbname=emtest
 
-.PHONY: build test test-db bench fuzz loadtest dev-db dev
+.PHONY: build test test-db bench fuzz loadtest web web-test contract smoke dev-db dev
 build:
 	CGO_ENABLED=0 go build -trimpath -o bin/controller ./cmd/controller
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/em-agent ./cmd/agent
@@ -25,6 +25,22 @@ fuzz:
 # Needs a running controller: EM_URL and EM_ADMIN_API_KEY.
 loadtest:
 	go run ./cmd/emctl loadtest -agents 32 -hosts 5000000 -duration 20m
+
+# Admin UI. EM_API_URL is baked in at build time (the controller the UI proxies to).
+EM_API_URL ?= http://127.0.0.1:8080
+web:
+	cd web && npm ci --no-audit --no-fund && EM_API_URL=$(EM_API_URL) npm run build
+
+web-test:
+	cd web && npm run typecheck && npm run lint && npm test
+
+# UI <-> controller contract against a running controller: EM_LIVE_URL, EM_LIVE_KEY.
+contract:
+	cd web && npx vitest run lib/api/contract.live.test.ts
+
+# Browser smoke test: BASE_URL, EM_ADMIN_USER, EM_ADMIN_PASSWORD.
+smoke:
+	cd web && npm run smoke
 
 # Local Postgres + MinIO for development.
 dev-db:

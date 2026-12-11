@@ -63,7 +63,7 @@ func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
 
 // OptOut is one opt-out entry.
 type OptOut struct {
-	ID        int64     `json:"id"`
+	ID        int64     `json:"id,string"` // contract: IDs are strings
 	Pattern   string    `json:"pattern"`
 	Reason    *string   `json:"reason"`
 	CreatedAt time.Time `json:"created_at"`
@@ -113,7 +113,7 @@ func (s *Store) DeleteOptOut(ctx context.Context, id int64) error {
 
 // AuditEntry is one admin action.
 type AuditEntry struct {
-	ID        int64           `json:"id"`
+	ID        int64           `json:"id,string"` // contract: IDs are strings
 	Actor     string          `json:"actor"`
 	Action    string          `json:"action"`
 	Target    *string         `json:"target"`
@@ -204,8 +204,8 @@ type Agent struct {
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
 	DropletID     *int64     `json:"droplet_id"`
-	IP            *string    `json:"ip"`
-	Version       *string    `json:"version"`
+	IP            string     `json:"ip"`      // "" until the first hello
+	Version       string     `json:"version"` // "" until the first hello
 	Online        bool       `json:"online"`
 	LastHeartbeat *time.Time `json:"last_heartbeat"`
 	AgentStats
@@ -227,7 +227,7 @@ func (s *Store) CreateAgent(ctx context.Context, name string, dropletID *int64) 
 	return a, tok, err
 }
 
-const agentCols = `id,name,droplet_id,ip,version,last_heartbeat,stats,created_at`
+const agentCols = `id,name,droplet_id,COALESCE(ip,''),COALESCE(version,''),last_heartbeat,stats,created_at`
 
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
@@ -235,6 +235,14 @@ func scanAgent(row pgx.Row) (Agent, error) {
 	err := row.Scan(&a.ID, &a.Name, &a.DropletID, &a.IP, &a.Version, &a.LastHeartbeat, &stats, &a.CreatedAt)
 	if err == nil {
 		json.Unmarshal(stats, &a.AgentStats)
+		// The UI contract has no nulls here: a droplet's agent is listed
+		// before its first heartbeat (docs/api.md, Agents).
+		if a.Concurrency == nil {
+			a.Concurrency = map[string]int{"dns": 0, "http": 0}
+		}
+		if a.NetMbps == nil {
+			a.NetMbps = map[string]float64{"rx": 0, "tx": 0}
+		}
 		a.Online = a.LastHeartbeat != nil && time.Since(*a.LastHeartbeat) < OnlineWindow
 		if !a.Online {
 			a.HostsPerSecond = 0
@@ -312,7 +320,7 @@ type ResultRow struct {
 
 // ListResults pages results; cursor is the last host.
 func (s *Store) ListResults(ctx context.Context, campaignID, outcome, q string, limit int, cursor string) ([]ResultRow, string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT host,campaign_id,outcome,status,final_url,host(ip) AS ip_s,headers,wordpress,timing,fetched_at,tls FROM results
+	rows, err := s.Pool.Query(ctx, `SELECT host,campaign_id,outcome,status,final_url,host(ip) AS ip_s,headers,wordpress,COALESCE(timing,'{}'::jsonb),fetched_at,tls FROM results
 		WHERE ($1='' OR campaign_id=$1) AND ($2='' OR outcome=$2) AND ($3='' OR host LIKE '%'||$3||'%') AND ($4='' OR host>$4)
 		ORDER BY host LIMIT $5`, campaignID, outcome, strings.ToLower(q), cursor, limit+1)
 	if err != nil {
