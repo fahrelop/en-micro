@@ -232,6 +232,31 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("stats %v", stats)
 	}
 
+	// Reconciliation: counters must equal the stored results exactly.
+	var rec store.Reconciliation
+	c.do("GET", "/campaigns/"+cp.ID+"/verify", nil, &rec)
+	if !rec.OK || len(rec.Checks) == 0 {
+		t.Fatalf("verify-campaign %+v", rec)
+	}
+	// Metrics (Prometheus text) reflect the ingested results.
+	mresp, err := c.http.Get(strings.TrimSuffix(c.base, "/api/v1") + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mbody, _ := io.ReadAll(mresp.Body)
+	mresp.Body.Close()
+	for _, want := range []string{"em_results_ingested_total 299", "em_agents_online 1", "em_results_ingest_seconds_count "} {
+		if !strings.Contains(string(mbody), want) {
+			t.Fatalf("metrics missing %q:\n%s", want, mbody)
+		}
+	}
+	// CSRF guard: a form-encoded state change with the session cookie is refused.
+	freq, _ := http.NewRequest("POST", c.base+"/campaigns/"+cp.ID+"/pause", strings.NewReader("a=b"))
+	freq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if fresp, err := c.http.Do(freq); err != nil || fresp.StatusCode != 403 {
+		t.Fatalf("csrf: %v %v", fresp, err)
+	}
+
 	// S3 export, verified by read-back.
 	var ex store.Export
 	c.do("POST", "/exports", map[string]string{"kind": "wordpress-all-time"}, &ex)

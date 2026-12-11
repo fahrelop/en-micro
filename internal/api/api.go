@@ -42,6 +42,11 @@ type Server struct {
 	AdminAllow   []netip.Prefix // optional source allowlist for /api/v1 (EM_ADMIN_ALLOW_CIDRS)
 	loginOnce    sync.Once
 	logins       *loginLimiter
+	metOnce      sync.Once
+	m            *metrics
+	statsMu      sync.Mutex
+	statsAt      time.Time
+	statsVal     store.Stats
 	Log          *slog.Logger
 	// BG is the context for background jobs (imports, exports).
 	BG context.Context
@@ -71,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"user": map[string]string{"username": actor(r)}})
 	})
 	admin("GET /api/v1/stats", s.stats)
+	admin("GET /metrics", s.metricsHandler)
 
 	admin("GET /api/v1/datasets", s.listDatasets)
 	admin("GET /api/v1/datasets/s3", s.listS3)
@@ -87,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /api/v1/campaigns/{id}", s.getCampaign)
 	admin("POST /api/v1/campaigns/{id}/{action}", s.campaignAction)
 	admin("GET /api/v1/campaigns/{id}/timeseries", s.timeseries)
+	admin("GET /api/v1/campaigns/{id}/verify", s.verifyCampaign)
 
 	admin("GET /api/v1/results", s.listResults)
 	admin("GET /api/v1/wordpress", s.listWordPress)
@@ -222,6 +229,9 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rec, r)
+		if rec.status >= 500 {
+			s.met().http5xx.Add(1)
+		}
 		if strings.HasPrefix(r.URL.Path, "/agent/") && rec.status < 400 {
 			return // agents are chatty
 		}
@@ -320,7 +330,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, err := s.Store.Login(r.Context(), in.Username, in.Password, 7*24*time.Hour)
 	if err != nil {
+		s.met().loginFailures.Add(1)
 		if s.logins.fail(keys...) {
+			s.met().loginLockouts.Add(1)
 			s.Store.Audit(r.Context(), in.Username, "auth.lockout", "", map[string]string{"ip": ip})
 			s.Log.Warn("login lockout", "user", in.Username, "ip", ip)
 		}
@@ -343,7 +355,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
-	st, err := s.Store.DashboardStats(r.Context())
+	st, err := s.cachedStats(r)
 	if err != nil {
 		s.fail(w, err)
 		return

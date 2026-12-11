@@ -663,3 +663,15 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, page(items, next))
 }
+
+// verifyCampaign runs the reconciliation checks (store.VerifyCampaign).
+// Only meaningful once the campaign is finished; earlier it reports which
+// checks still fail.
+func (s *Server) verifyCampaign(w http.ResponseWriter, r *http.Request) {
+	rec, err := s.Store.VerifyCampaign(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, rec)
+}

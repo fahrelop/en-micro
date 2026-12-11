@@ -152,6 +152,10 @@ func (m *Manager) token(ctx context.Context) (string, error) {
 	return string(pt), nil
 }
 
+// Client returns a DO client with the configured token (ErrNotConfigured
+// when none is set). Used by emctl preflight.
+func (m *Manager) Client(ctx context.Context) (*do.Client, error) { return m.client(ctx) }
+
 func (m *Manager) client(ctx context.Context) (*do.Client, error) {
 	t, err := m.token(ctx)
 	if err != nil {

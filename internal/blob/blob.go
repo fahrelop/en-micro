@@ -338,3 +338,42 @@ func (d *dirStore) List(_ context.Context, prefix, cursor string, max int) ([]Ob
 	}
 	return all, next, nil
 }
+
+// Delete removes an object (used by preflight to clean its probe object).
+// It is not part of Store: nothing in the data path deletes objects.
+func Delete(ctx context.Context, s Store, key string) error {
+	switch v := s.(type) {
+	case *s3Store:
+		_, err := v.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(v.bucket), Key: aws.String(key)})
+		return err
+	case *dirStore:
+		p, err := v.path(key)
+		if err != nil {
+			return err
+		}
+		return os.Remove(p)
+	}
+	return errors.New("delete not supported by this store")
+}
+
+// FromEnv opens the store the controller uses, from its environment:
+// EM_STORAGE=local (+ EM_STORAGE_DIR) or S3 via EM_S3_* (REMOTION_AWS_*
+// accepted for compatibility with the old deployment).
+func FromEnv(ctx context.Context) (Store, error) {
+	env := func(k, def string) string {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+		return def
+	}
+	if env("EM_STORAGE", "s3") == "local" {
+		return NewDir(env("EM_STORAGE_DIR", "./data/objects"))
+	}
+	return NewS3(ctx, S3Config{
+		Bucket:    env("EM_S3_BUCKET", "remotionlambda-datasets-web"),
+		Region:    env("EM_S3_REGION", "us-east-2"),
+		Endpoint:  os.Getenv("EM_S3_ENDPOINT"),
+		AccessKey: env("EM_S3_ACCESS_KEY", os.Getenv("REMOTION_AWS_ACCESS_KEY_ID")),
+		SecretKey: env("EM_S3_SECRET_KEY", os.Getenv("REMOTION_AWS_SECRET_ACCESS_KEY")),
+	})
+}

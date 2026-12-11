@@ -2,6 +2,10 @@
 //
 //	emctl scan  -in domains.txt [-out results.jsonl]   real scan of a domain list (one per line)
 //	emctl bench -hosts 20000                           local synthetic benchmark (no internet traffic)
+//	emctl preflight                                    go-live checks on the controller host (env as the controller)
+//	emctl verify-campaign [-url U] [-key K] <id>       reconciliation checks of a finished campaign
+//	emctl loadtest [-url U] [-key K] -agents 16 ...    simulated agents against a real controller
+//	emctl backup-upload <file>                         upload + verify a backup to internet-map/backups/
 package main
 
 import (
@@ -31,7 +35,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: emctl scan|bench [flags]")
+		fmt.Fprintln(os.Stderr, "usage: emctl scan|bench|preflight|verify-campaign|loadtest|backup-upload [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -42,6 +46,14 @@ func main() {
 		err = scan(ctx, os.Args[2:])
 	case "bench":
 		err = bench(ctx, os.Args[2:])
+	case "preflight":
+		err = preflight(ctx, os.Args[2:])
+	case "verify-campaign":
+		err = verifyCampaign(ctx, os.Args[2:])
+	case "loadtest":
+		err = loadtest(ctx, os.Args[2:])
+	case "backup-upload":
+		err = backupUpload(ctx, os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

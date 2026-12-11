@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/fahrelop/en-micro/internal/fetch"
 	"github.com/fahrelop/en-micro/internal/store"
@@ -95,6 +96,7 @@ func (s *Server) agentLease(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	in.Max = min(max(in.Max, 1), 16)
+	s.met().leaseRequests.Add(1)
 	blocks, err := s.Store.LeaseBlocks(r.Context(), id, in.Max)
 	if err != nil {
 		s.fail(w, err)
@@ -103,6 +105,7 @@ func (s *Server) agentLease(w http.ResponseWriter, r *http.Request, id string) {
 	if blocks == nil {
 		blocks = []store.Block{}
 	}
+	s.met().blocksLeased.Add(int64(len(blocks)))
 	out := map[string]any{"blocks": blocks}
 	if len(blocks) == 0 {
 		out["retry_after_ms"] = 5000
@@ -129,15 +132,22 @@ func (s *Server) agentResults(w http.ResponseWriter, r *http.Request, id string)
 		s.fail(w, badRequest("batch too large"))
 		return
 	}
+	m := s.met()
+	t0 := time.Now()
 	err := s.Store.SubmitResults(r.Context(), id, store.LeaseRef{BlockID: in.BlockID, Generation: in.Generation}, in.Results, in.Final)
 	if errors.Is(err, store.ErrConflict) {
+		m.results409.Add(1)
 		writeErr(w, 409, "conflict", "lease lost; drop this block")
 		return
 	}
 	if err != nil {
+		m.resultErrors.Add(1)
 		s.fail(w, err)
 		return
 	}
+	m.ingest.observe(time.Since(t0).Seconds())
+	m.resultBatches.Add(1)
+	m.resultsIngested.Add(int64(len(in.Results)))
 	writeJSON(w, 200, map[string]int{"accepted": len(in.Results)})
 }
 
@@ -154,6 +164,7 @@ func (s *Server) agentHeartbeat(w http.ResponseWriter, r *http.Request, id strin
 		s.fail(w, err)
 		return
 	}
+	s.met().heartbeats.Add(1)
 	if err := s.Store.AgentHeartbeat(r.Context(), id, s.clientIP(r), in.Version, in.Stats); err != nil {
 		s.fail(w, err)
 		return

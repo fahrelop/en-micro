@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -39,19 +40,6 @@ func main() {
 	}
 }
 
-func openBlob(ctx context.Context) (blob.Store, error) {
-	if env("EM_STORAGE", "s3") == "local" {
-		return blob.NewDir(env("EM_STORAGE_DIR", "./data/objects"))
-	}
-	return blob.NewS3(ctx, blob.S3Config{
-		Bucket:    env("EM_S3_BUCKET", "remotionlambda-datasets-web"),
-		Region:    env("EM_S3_REGION", "us-east-2"),
-		Endpoint:  os.Getenv("EM_S3_ENDPOINT"),
-		AccessKey: env("EM_S3_ACCESS_KEY", os.Getenv("REMOTION_AWS_ACCESS_KEY_ID")),
-		SecretKey: env("EM_S3_SECRET_KEY", os.Getenv("REMOTION_AWS_SECRET_ACCESS_KEY")),
-	})
-}
-
 func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -72,7 +60,7 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
-	bs, err := openBlob(ctx)
+	bs, err := blob.FromEnv(ctx)
 	if err != nil {
 		return err
 	}
@@ -115,6 +103,28 @@ func run(log *slog.Logger) error {
 		}
 	}()
 	go fl.Autoscale(ctx, time.Minute)
+
+	// Results retention: raw per-host results are the bulk of the database
+	// (~12 M rows per full campaign). Counters and wp_inventory are kept.
+	if days, _ := strconv.Atoi(env("EM_RESULTS_RETENTION_DAYS", "30")); days > 0 {
+		go func() {
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for {
+				n, err := st.PruneResults(ctx, time.Duration(days)*24*time.Hour)
+				if err != nil && ctx.Err() == nil {
+					log.Warn("prune results", "err", err)
+				} else if n > 0 {
+					log.Info("pruned old results", "rows", n, "retention_days", days)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
+	}
 
 	hs := &http.Server{Addr: env("EM_LISTEN", "127.0.0.1:8080"), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() {
