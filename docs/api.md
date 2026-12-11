@@ -100,10 +100,11 @@ Scan result:
  "ip":"203.0.113.7","headers":{"Server":"nginx"},"wordpress":{"verdict":"verified","version":"6.6.1",
  "evidence":["generator meta"],"components":["plugin:woocommerce"]},"timing":{"total_ms":412},
  "tls":{"valid":false,"problem":"expired|not_yet_valid|hostname_mismatch|self_signed","version":"TLS 1.3",
-        "subject":"a.org","issuer":"R11","not_after":"…","sans":["a.org"]},"fetched_at":"…"}
+        "subject":"a.org","issuer":"R11","not_after":"…","sans":2},"fetched_at":"…"}
 ```
 TLS certificates are not verified while scanning (so broken sites are still fingerprinted);
-`tls` records the facts instead. `tls` is null for plain-HTTP results, `problem` is omitted when valid.
+`tls` records the facts instead. `tls` is null for plain-HTTP results, `problem` is omitted when valid, `sans` counts the
+certificate's DNS names. `timing` is always an object (`{}` for DNS failures).
 WordPress inventory row (one per canonical host, latest observation):
 ```json
 {"host":"a.org","verdict":"verified","version":"6.6.1","components":["plugin:woocommerce","theme:astra"],

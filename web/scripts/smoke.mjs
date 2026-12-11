@@ -1,6 +1,15 @@
-// Playwright smoke test against a running server in mock mode.
-//   npm run build && npm start &   then   npm run smoke
-// Env: BASE_URL (default http://localhost:3000), SHOT_DIR (optional, saves a screenshot per page).
+// Playwright smoke test of the admin UI against a REAL controller.
+//
+//   EM_API_URL=http://127.0.0.1:8080 npm run build && EM_API_URL=… npm start &
+//   BASE_URL=http://localhost:3000 EM_ADMIN_USER=admin EM_ADMIN_PASSWORD=… npm run smoke
+//
+// Env: BASE_URL (default http://localhost:3000), EM_ADMIN_USER, EM_ADMIN_PASSWORD (required),
+// SHOT_DIR (optional: a screenshot per page).
+//
+// Safe on production: it never creates droplets or changes settings. It creates only its own
+// records and removes them again: a 3-host dataset of reserved *.invalid names (deleted), a
+// campaign on it (stopped; *.invalid never resolves, so nothing is contacted), a manual agent
+// (revoked) and an opt-out (deleted). It makes one wrong login (the limit is 5 per minute).
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -8,9 +17,16 @@ import { join } from "node:path";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 
-const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+const USER = process.env.EM_ADMIN_USER;
+const PASS = process.env.EM_ADMIN_PASSWORD;
+if (!USER || !PASS) {
+  console.error("EM_ADMIN_USER and EM_ADMIN_PASSWORD are required");
+  process.exit(2);
+}
 const SHOTS = process.env.SHOT_DIR;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const RUN = `smoke-${Date.now().toString(36)}`;
 
 const errors = [];
 let step = "";
@@ -21,21 +37,33 @@ const check = (cond, msg) => {
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 const page = await ctx.newPage();
-const preLogin = () => step === "redirect to login" || step === "wrong password";
+const expected401 = () => step === "redirect to login" || step === "wrong password" || step === "logout";
 page.on("console", (m) => {
   if (m.type() !== "error") return;
-  // Before login, /auth/me and the failed sign-in answer 401 by design.
-  if (preLogin() && m.text().includes("status of 401")) return;
-  // The budget step provokes a 409 on purpose.
-  if (step === "fleet budget" && m.text().includes("status of 409")) return;
+  if (expected401() && m.text().includes("status of 401")) return;
+  // Cleanup retries deleting the dataset until its campaign has finished stopping.
+  if (step === "cleanup" && m.text().includes("status of 409")) return;
   errors.push(`[${step}] console: ${m.text()}`);
 });
 page.on("pageerror", (e) => errors.push(`[${step}] pageerror: ${e.message}`));
+page.on("response", (r) => {
+  if (r.url().includes("/api/") && r.status() >= 500) errors.push(`[${step}] ${r.status()} ${r.url()}`);
+});
 
 async function shot(name) {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
 }
+const api = (path, init = {}) =>
+  page.evaluate(
+    async ([p, i]) => {
+      const r = await fetch(`/api/v1${p}`, { credentials: "include", ...i, headers: { "Content-Type": "application/json" } });
+      return { status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null) };
+    },
+    [path, init],
+  );
+
 const t0 = Date.now();
+let datasetId, campaignId, agentName;
 try {
   step = "redirect to login";
   await page.goto(`${BASE}/datasets`);
@@ -43,13 +71,13 @@ try {
   await shot("00-login");
 
   step = "wrong password";
-  await page.getByLabel("Username").fill("admin");
-  await page.getByLabel("Password").fill("wrong");
+  await page.getByLabel("Username").fill(USER);
+  await page.getByLabel("Password").fill(`${PASS}-wrong`);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("alert").filter({ hasText: "wrong username or password" }).waitFor();
+  await page.getByRole("alert").filter({ hasText: /username or password/i }).waitFor();
 
   step = "login";
-  await page.getByLabel("Password").fill("admin");
+  await page.getByLabel("Password").fill(PASS);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(`${BASE}/datasets`);
 
@@ -72,85 +100,91 @@ try {
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(400);
     check(!(await page.getByText("Loading…").first().isVisible().catch(() => false)), "still loading");
+    check(!(await page.getByText("API unreachable").isVisible().catch(() => false)), "health pill says API unreachable");
     await shot(`${String(i + 1).padStart(2, "0")}-${path === "/" ? "dashboard" : path.slice(1)}`);
   }
-
-  step = "dataset detail";
-  await page.goto(`${BASE}/datasets`);
-  await page.getByRole("link", { name: "org-zone-2026-12" }).click();
-  await page.getByRole("heading", { level: 1, name: "org-zone-2026-12" }).waitFor();
-  await page.getByText("Sample domains").waitFor();
-  await shot("11-dataset-detail");
 
   step = "upload dataset";
   await page.goto(`${BASE}/datasets`);
   await page.getByRole("button", { name: "Add dataset" }).click();
   await page.getByLabel("File").setInputFiles({
-    name: "smoke-list.csv",
+    name: `${RUN}.csv`,
     mimeType: "text/csv",
-    buffer: Buffer.from("rank,domain\n1,smoke-one.org\n2,smoke-two.org\n3,smoke-two.org\n"),
+    buffer: Buffer.from(`rank;domain\n1;a.${RUN}.invalid\n2;b.${RUN}.invalid\n3;b.${RUN}.invalid\n`),
   });
-  await page.getByRole("cell", { name: "smoke-one.org" }).waitFor();
+  await page.getByRole("cell", { name: `a.${RUN}.invalid` }).waitFor();
   check((await page.getByLabel("Domain column").inputValue()) === "domain", "domain column not suggested");
-  await shot("12-upload-preview");
+  await shot("11-upload-preview");
   await page.getByRole("button", { name: "Upload and import" }).click();
-  await page.getByText("Importing smoke-list").first().waitFor();
-  await page.getByRole("link", { name: "smoke-list" }).first().waitFor();
+  await page.getByRole("link", { name: RUN }).first().waitFor({ timeout: 30_000 });
+
+  step = "dataset ready";
+  for (let i = 0; i < 60; i++) {
+    const r = await api(`/datasets?q=${RUN}`);
+    const ds = r.body?.items?.find((d) => d.name === RUN);
+    if (ds?.status === "ready") {
+      datasetId = ds.id;
+      check(ds.domains === 2 && ds.duplicates_removed === 1, `counts ${ds.domains}/${ds.duplicates_removed}`);
+      break;
+    }
+    check(ds?.status !== "failed", `import failed: ${ds?.error}`);
+    await page.waitForTimeout(500);
+  }
+  check(datasetId, "dataset never became ready");
+  await page.getByRole("link", { name: RUN }).first().click();
+  await page.getByRole("heading", { level: 1, name: RUN }).waitFor();
+  await page.getByText("Sample domains").waitFor();
+  await shot("12-dataset-detail");
 
   step = "create campaign";
   await page.goto(`${BASE}/campaigns`);
   await page.getByRole("button", { name: "New campaign" }).click();
-  await page.getByLabel("Name", { exact: true }).fill("smoke campaign");
-  await page.getByRole("checkbox", { name: /tranco-top-1m/ }).check();
+  await page.getByLabel("Name", { exact: true }).fill(RUN);
+  await page.getByRole("checkbox", { name: new RegExp(RUN) }).check();
   await page.getByRole("button", { name: "Start campaign" }).click();
   await page.waitForURL(/\/campaigns\/cp_/);
-  await page.getByRole("heading", { level: 1, name: "smoke campaign" }).waitFor();
-  await page.getByText("running", { exact: true }).first().waitFor({ timeout: 10_000 });
-  const pctOf = async () => Number((await page.locator("span.text-2xl").first().innerText()).replace("%", ""));
-  const p1 = await pctOf();
-  await page.waitForTimeout(4500);
-  const p2 = await pctOf();
-  check(p2 > p1, `progress did not advance (${p1}% → ${p2}%)`);
-  await shot("13-campaign-running");
+  campaignId = page.url().split("/campaigns/")[1];
+  await page.getByRole("heading", { level: 1, name: RUN }).waitFor();
+  await shot("13-campaign");
 
-  step = "pause and resume";
-  await page.getByRole("button", { name: "Pause" }).click();
-  await page.getByRole("button", { name: "Resume" }).waitFor();
-  await page.getByText("paused", { exact: true }).first().waitFor();
-  await page.getByRole("button", { name: "Resume" }).click();
-  await page.getByRole("button", { name: "Pause" }).waitFor();
+  step = "stop campaign";
+  const status = (await api(`/campaigns/${campaignId}`)).body?.status;
+  if (status === "running" || status === "paused" || status === "queued") {
+    await page.getByRole("button", { name: "Stop" }).click();
+    await page.getByRole("button", { name: "Stop campaign" }).click();
+    await page.getByText(/stopping|stopped/).first().waitFor();
+  }
 
-  step = "results drawer";
+  step = "results";
   await page.goto(`${BASE}/results`);
-  await page.getByLabel("Outcome").selectOption("http_response");
-  await page.waitForTimeout(500);
-  await page.locator("tbody tr").first().click();
-  await page.getByRole("heading", { name: "Response headers" }).waitFor();
-  await shot("14-result-drawer");
-  await page.keyboard.press("Escape");
+  await page.waitForLoadState("networkidle").catch(() => {});
+  if (await page.locator("tbody tr").first().isVisible().catch(() => false)) {
+    await page.locator("tbody tr").first().click();
+    await page.getByRole("heading", { name: "Timing" }).waitFor();
+    await shot("14-result-drawer");
+    await page.keyboard.press("Escape");
+  }
 
-  step = "wordpress export";
+  step = "wordpress csv";
   await page.goto(`${BASE}/wordpress`);
-  await page.getByLabel("Verdict").selectOption("probable");
-  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export filtered CSV" }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /Export (filtered )?CSV/ }).click()]);
   const csv = await (await dl.createReadStream()).toArray().then((c) => Buffer.concat(c).toString());
-  const rows = csv.trim().split("\n");
-  check(rows[0].startsWith("host,verdict"), "bad CSV header");
-  check(rows.length > 10 && rows.slice(1).every((r) => r.split(",")[1] === "probable"), "CSV not filtered");
+  check(csv.startsWith("host,"), "bad CSV header");
 
-  step = "fleet budget";
+  step = "fleet (read only)";
   await page.goto(`${BASE}/fleet`);
-  await page.getByRole("button", { name: "Create droplets" }).click();
-  await page.getByLabel("Count", { exact: true }).fill("10");
-  await page.getByLabel("Size", { exact: true }).selectOption("c-8");
-  await page.getByRole("button", { name: "Create 10 droplets" }).click();
-  await page.getByRole("alert").filter({ hasText: "budget" }).waitFor();
-  await shot("15-fleet-budget");
+  if (await page.getByRole("button", { name: "Create droplets" }).isVisible().catch(() => false)) {
+    await page.getByRole("button", { name: "Create droplets" }).click();
+    await page.getByRole("dialog").waitFor();
+    await shot("15-fleet-create-dialog");
+    await page.keyboard.press("Escape"); // never create droplets from the smoke test
+  }
 
-  step = "manual agent token";
+  step = "manual agent";
+  agentName = RUN;
   await page.goto(`${BASE}/agents`);
   await page.getByRole("button", { name: "Add manual agent" }).click();
-  await page.getByLabel("Name", { exact: true }).fill(`smoke-${Date.now().toString(36)}`);
+  await page.getByLabel("Name", { exact: true }).fill(agentName);
   await page.getByRole("button", { name: "Create agent" }).click();
   await page.getByText("It is shown only once.").waitFor();
   check((await page.getByLabel("Agent token").innerText()).startsWith("ema_"), "no token");
@@ -158,14 +192,30 @@ try {
   step = "audit";
   await page.goto(`${BASE}/audit`);
   await page.getByText("agent.create").first().waitFor();
-
-  step = "logout";
-  await page.goto(`${BASE}/`);
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await page.waitForURL(`${BASE}/login`);
 } catch (e) {
   errors.push(`FAILED at "${step}": ${e.message.split("\n")[0]}`);
   await shot("zz-failure").catch(() => {});
+}
+
+// Cleanup through the API (session cookie), even after a failure.
+step = "cleanup";
+try {
+  const agents = (await api("/agents")).body?.items ?? [];
+  for (const a of agents.filter((a) => a.name === agentName)) await api(`/agents/${a.id}`, { method: "DELETE" });
+  if (campaignId) await api(`/campaigns/${campaignId}/stop`, { method: "POST" });
+  if (datasetId) {
+    for (let i = 0; i < 20; i++) {
+      const r = await api(`/datasets/${datasetId}`, { method: "DELETE" });
+      if (r.status < 300 || r.status === 404) break;
+      await page.waitForTimeout(1000); // campaign still stopping
+    }
+  }
+  step = "logout";
+  await page.goto(`${BASE}/`);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/login/);
+} catch (e) {
+  errors.push(`FAILED at "${step}": ${e.message.split("\n")[0]}`);
 }
 await browser.close();
 

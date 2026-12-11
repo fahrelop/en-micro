@@ -61,11 +61,6 @@ export default function LoginPage() {
             <LoginForm />
           </Suspense>
         </div>
-        {process.env.NEXT_PUBLIC_EM_MOCK === "1" && (
-          <p className="mt-4 text-center text-xs text-slate-500">
-            Mock API: sign in with <code className="font-mono">admin</code> / <code className="font-mono">admin</code>
-          </p>
-        )}
       </div>
     </main>
   );

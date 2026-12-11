@@ -155,10 +155,33 @@ function ResultDetail({ r, campaignName }: { r: ScanResult; campaignName: string
         </ul>
       </section>
 
+      {r.tls && (
+        <section>
+          <h3 className="mb-2 font-semibold text-slate-800">TLS certificate</h3>
+          <KV
+            rows={[
+              [
+                "Validity",
+                r.tls.valid ? (
+                  <Badge key="v" tone="green">valid</Badge>
+                ) : (
+                  <Badge key="v" tone="amber">{(r.tls.problem ?? "invalid").replaceAll("_", " ")}</Badge>
+                ),
+              ],
+              ["Protocol", r.tls.version],
+              ["Subject", r.tls.subject || "—"],
+              ["Issuer", r.tls.issuer || "—"],
+              ["Expires", dateTime(r.tls.not_after)],
+            ]}
+          />
+          <p className="mt-1 text-xs text-slate-500">Certificates are recorded, not enforced, so sites with broken TLS are still fingerprinted.</p>
+        </section>
+      )}
+
       <section>
         <h3 className="mb-2 font-semibold text-slate-800">WordPress</h3>
         {!r.wordpress ? (
-          <p className="text-slate-500">Not analysed (no HTTP response).</p>
+          <p className="text-slate-500">{r.outcome === "http_response" ? "No WordPress evidence on this page." : "Not analysed (no HTTP response)."}</p>
         ) : (
           <KV
             rows={[

@@ -1,22 +1,39 @@
-# Caddy in front of the controller: automatic Let's Encrypt HTTPS.
-# Replace ctl.example.com, point its DNS A record at this VM, open 80+443.
+# One domain for everything, with automatic Let's Encrypt HTTPS:
+#   /api/*, /agent/*, /metrics → Go controller (127.0.0.1:8080)
+#   everything else           → admin UI, Next.js (127.0.0.1:3000)
+# The browser stays same-origin, so the HttpOnly session cookie just works, and
+# multi-GB dataset uploads stream straight to the controller (not through Next.js).
+#
+# Replace ctl.example.com, point its DNS A record at this VM, open ports 80 and 443.
 # Controller env: EM_TRUST_PROXY=1, EM_PUBLIC_URL=https://ctl.example.com
-# (On AWS you may use an ALB + ACM certificate instead; same env settings.)
+# (On AWS, an ALB + ACM certificate with the same path rules works too.)
 ctl.example.com {
 	encode gzip
-	# Multi-GB dataset uploads: no body limit here; the controller streams them.
-	reverse_proxy 127.0.0.1:8080 {
-		transport http {
-			read_timeout 30m
-			write_timeout 30m
+
+	@controller path /api/* /agent/* /metrics
+	handle @controller {
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				read_timeout 30m
+				write_timeout 30m
+			}
 		}
 	}
-	# Optional: restrict the admin API to your office/VPN (agents use /agent/v1).
+
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Optional: restrict the admin UI + API to your office/VPN (agents keep /agent/*).
 	# @admin {
-	#	path /api/* /metrics
+	#	not path /agent/*
 	#	not remote_ip 203.0.113.0/24
 	# }
 	# respond @admin 403
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+	}
 	log {
 		output file /var/log/caddy/ctl.access.log
 	}

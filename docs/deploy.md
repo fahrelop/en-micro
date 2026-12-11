@@ -2,27 +2,43 @@
 
 ## Controller host
 
-One small VM (e.g. DigitalOcean 4 GB) runs PostgreSQL 16 and the controller behind a TLS
-reverse proxy. Droplets reach the controller over the internet, so **use HTTPS**
-(e.g. Caddy: `ctl.example.com { reverse_proxy 127.0.0.1:8080 }`) and set `EM_TRUST_PROXY=1`.
-The admin UI (Next.js) proxies `/api/*` to the controller.
+One VM (4 vCPU / 8 GB, AWS or DigitalOcean, Ubuntu 24.04) runs PostgreSQL 16, the Go controller,
+the admin UI (Next.js) and Caddy. **One HTTPS domain serves everything** (`deploy/Caddyfile`):
+
+| Path | Goes to | Used by |
+|---|---|---|
+| `/agent/*` | controller `127.0.0.1:8080` | droplet agents |
+| `/api/*`, `/metrics` | controller `127.0.0.1:8080` | admin UI (same origin), scripts, monitoring |
+| everything else | admin UI `127.0.0.1:3000` | your browser |
+
+Install or upgrade (idempotent; re-run after `git pull`):
 
 ```sh
-make build
-install -d /opt/en-micro/bin /var/lib/en-micro /etc/en-micro
-install bin/controller bin/em-agent /opt/en-micro/bin/
-install -m 0644 deploy/em-controller.service /etc/systemd/system/
-install bin/emctl deploy/em-backup.sh /opt/en-micro/bin/
-install -m 0644 deploy/em-controller.service deploy/em-backup.service deploy/em-backup.timer /etc/systemd/system/
-# write /etc/en-micro/controller.env (mode 0600), then:
-systemctl enable --now em-controller em-backup.timer
-# HTTPS: install Caddy and use deploy/Caddyfile (or an AWS ALB + ACM certificate)
-set -a; . /etc/en-micro/controller.env; set +a; /opt/en-micro/bin/emctl preflight   # must have 0 FAIL
+apt-get install -y postgresql caddy           # plus Go (go.mod version) and Node.js 22+
+sudo -u postgres createuser em && sudo -u postgres createdb -O em em
+sudo -u postgres psql -c "ALTER USER em PASSWORD '…'"
+git clone https://github.com/fahrelop/en-micro && cd en-micro
+sudo deploy/install.sh ctl.example.com        # 1st run writes /etc/en-micro/controller.env and stops
+sudoedit /etc/en-micro/controller.env         # database URL, S3 keys
+sudo deploy/install.sh ctl.example.com        # builds, installs, starts, configures HTTPS, runs preflight
+```
+
+The script builds the controller, `emctl` and the linux/amd64 agent, builds the UI, installs
+`em-controller`, `em-web` and `em-backup.timer`, writes the Caddyfile for your domain and ends with
+`emctl preflight` (must show 0 FAIL). The first run generates the admin password, the admin API key
+and `EM_SECRET_KEY` into `/etc/en-micro/controller.env`. **Never change `EM_SECRET_KEY` later**:
+it decrypts the stored DigitalOcean token.
+
+Before the first live scan: `docs/launch-test.md`. Check UI ↔ API compatibility after every
+upgrade:
+
+```sh
+cd web && EM_LIVE_URL=https://ctl.example.com EM_LIVE_KEY=$EM_ADMIN_API_KEY npx vitest run lib/api/contract.live.test.ts
+BASE_URL=https://ctl.example.com EM_ADMIN_USER=admin EM_ADMIN_PASSWORD=… npm run smoke   # browser, read-mostly
 ```
 
 Monitoring: `GET /metrics` (Prometheus text, `Authorization: Bearer $EM_ADMIN_API_KEY`) and
-`GET /api/v1/health`. Alert thresholds and the runbook are in `docs/production-readiness.md`;
-the go-live rehearsal is `docs/launch-test.md`.
+`GET /api/v1/health`. Alert thresholds and the runbook are in `docs/production-readiness.md`.
 
 ### Environment
 

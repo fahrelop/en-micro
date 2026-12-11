@@ -143,11 +143,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
         <div className="flex items-center gap-2">
           <HealthPill />
-          {process.env.NEXT_PUBLIC_EM_MOCK === "1" && (
-            <span title="EM_API_URL is not set: the UI is talking to the built-in mock API">
-              <Badge tone="indigo">mock data</Badge>
-            </span>
-          )}
         </div>
         <div className="flex items-center gap-3 text-sm text-slate-600">
           <span>{me.data?.user.username}</span>

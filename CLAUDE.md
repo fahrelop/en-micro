@@ -3,8 +3,10 @@
 en-micro is the backend of **Internet Map**, a Shodan/FOFA-style search engine for internet
 assets. Phase 1 fingerprints websites at L7, WordPress first. A Go controller (PostgreSQL +
 S3) hands domain blocks to a fleet of Go agents running on DigitalOcean droplets. The admin UI
-(Next.js in `web/`) is built by **another session**: do not edit `web/`. The UI contract is
-`docs/api.md`.
+(Next.js in `web/`) talks only to the real controller: there is no mock. Next.js proxies
+`/api/*` to `EM_API_URL`; in production Caddy routes `/api/*`, `/agent/*` and `/metrics` straight
+to the controller on the same domain. The UI contract is `docs/api.md`, mirrored by the zod
+schemas in `web/lib/api/schemas.ts`.
 
 Read before changing anything: `docs/architecture.md`, `docs/api.md`,
 `docs/production-readiness.md` (risks and runbook), `docs/launch-test.md` (go-live rehearsal).
@@ -39,6 +41,8 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 | `internal/store` | PostgreSQL: migrations, datasets, campaigns, leasing, results, settings, auth, agents |
 | `internal/fleet` (+`/do`) | DigitalOcean client, cloud-init, fleet manager (budget, autoscale) |
 | `internal/api` | `/api/v1` admin API, `/agent/v1` agent protocol, `/metrics`, security middleware |
+| `web/` | admin UI: pages in `app/(admin)`, API client + zod schemas in `lib/api`, smoke test in `scripts/smoke.mjs` |
+| `deploy/` | `install.sh` (one-command install/upgrade), systemd units, Caddyfile, backup script |
 
 ## How to test
 
@@ -47,7 +51,12 @@ make test       # vet + unit tests with -race (no database needed; DB tests skip
 make test-db    # everything, including store and the end-to-end API test (needs PostgreSQL)
 make bench      # local synthetic scan benchmark (no internet traffic)
 make fuzz       # 60 s each: FuzzNormalize, FuzzAnalyzer (CI runs them too)
+make web-test   # UI typecheck, lint, unit tests
+make contract   # UI zod schemas vs a running controller (EM_LIVE_URL, EM_LIVE_KEY)
+make smoke      # browser test of every page against a running UI + controller
 ```
+CI's `integration` job runs the real stack (controller, PostgreSQL, built UI) with the contract and
+browser tests. Any Go response change that breaks a UI schema fails there.
 `make test-db` reads `TEST_DB` (default: a local socket at `/var/tmp/empg:5433`, db `emtest`).
 In a fresh container, start PostgreSQL 16 first. Each test gets its own schema
 (`internal/store/storetest`), so packages can run in parallel.
@@ -76,8 +85,10 @@ online.
 8. **Secrets never leave**: DO token (AES-GCM with `EM_SECRET_KEY`), agent tokens and session
    tokens (stored hashed), S3 keys. Never log them, never return them from the API (the agent
    token is shown once on create).
-9. **`docs/api.md` is the UI contract.** Change the doc in the same commit as the API. Add
-   fields; don't rename or remove them.
+9. **`docs/api.md` is the UI contract.** Change the doc, the Go response and
+   `web/lib/api/schemas.ts` in the same commit. Add fields; don't rename or remove them. No
+   `null` where the contract shows an object or number (use `{}`/`0`/`""`, or make the schema
+   nullable and render "—").
 10. **Migrations are append-only** (`internal/store/migrations/NNNN_*.sql`). Never edit an
     applied migration. Migrations run under an advisory lock at startup.
 11. **S3 layout is shared with the older Internet Map deployment**: `internet-map/datasets/<sha256>/<name>`
@@ -99,6 +110,7 @@ online.
 | `;`-separated CSV previewed fine but imported 0 rows (OpenRows re-detected the separator from comma-joined preview rows) | `TestFailureImportEdgeCases` |
 | Excel BOM glued to the first header/domain | `TestFailureImportEdgeCases` |
 | Fleet misconfiguration (no agent binary, no public URL, bad size) answered `500 internal error`, hiding the cause | `TestFailureDigitalOceanErrors` |
+| UI crashed on real data: `null` agent `net_mbps`/`ip` before the first heartbeat, numeric opt-out/audit ids, `null` result timing, `null` month-to-date cost, `null` dataset `s3_key` while importing | `web/lib/api/contract.live.test.ts` (CI integration) |
 | Invalid UTF-8 produced a punycode host that did not normalize to itself (export → re-import lost it) | `FuzzNormalize` corpus `testdata/fuzz/FuzzNormalize/81336eb74822fbd1` |
 
 Failure-injection tests live in `internal/api/failure_test.go` (scripted fake agent, harness

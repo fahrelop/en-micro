@@ -1,6 +1,6 @@
 // Runtime schemas for the Admin API v1 contract (docs/api.md).
-// Field names follow the contract exactly (snake_case). The mock API validates
-// its own responses against these, so contract drift fails the tests.
+// Field names follow the contract exactly (snake_case). lib/api/contract.live.test.ts
+// validates a real controller's responses against these before every deploy.
 import { z } from "zod";
 
 const ts = z.string(); // RFC 3339 UTC
@@ -48,7 +48,8 @@ export const Stats = z.object({
   campaigns: z.object({ running: z.number(), paused: z.number() }),
   agents: z.object({ online: z.number(), total: z.number() }),
   queue: z.object({ pending: z.number(), leased: z.number() }),
-  fleet: z.object({ droplets: z.number(), hourly_cost_usd: z.number(), month_to_date_usd: z.number() }),
+  // month_to_date_usd is null when the DO token lacks the billing:read scope.
+  fleet: z.object({ droplets: z.number(), hourly_cost_usd: z.number(), month_to_date_usd: z.number().nullable() }),
   outcomes_last_hour: OutcomeCounts,
 });
 
@@ -64,8 +65,8 @@ export const Dataset = z.object({
   duplicates_removed: z.number(),
   invalid_rows: z.number(),
   bytes: z.number(),
-  sha256: z.string(),
-  s3_key: z.string(),
+  sha256: z.string().nullable(), // null until the import is stored
+  s3_key: z.string().nullable(),
   provenance: z.record(z.string(), z.unknown()),
   error: z.string().nullable(),
   created_at: ts,
@@ -137,6 +138,16 @@ export const Timing = z.object({
   ttfb_ms: z.number().optional(),
   total_ms: z.number().optional(),
 });
+// Certificate facts; scanning does not verify certificates (docs/api.md).
+export const TLSInfo = z.object({
+  valid: z.boolean(),
+  problem: z.enum(["expired", "not_yet_valid", "hostname_mismatch", "self_signed"]).optional(),
+  version: z.string(),
+  subject: z.string().optional(),
+  issuer: z.string().optional(),
+  not_after: ts,
+  sans: z.number().optional(),
+});
 export const ScanResult = z.object({
   host: z.string(),
   campaign_id: z.string(),
@@ -147,6 +158,7 @@ export const ScanResult = z.object({
   headers: z.record(z.string(), z.string()).nullable().optional(),
   wordpress: WordPressFinding.nullable().optional(),
   timing: Timing,
+  tls: TLSInfo.nullable().optional(),
   fetched_at: ts,
 });
 export const WordPressRow = z.object({
@@ -221,6 +233,8 @@ export const Droplet = z.object({
       net_mbps: NetMbps,
     })
     .nullable(),
+  // Older than 10 min and its agent is not online: offer "replace".
+  agent_stuck: z.boolean().optional(),
 });
 export const FleetSettings = z.object({
   autoscale: z.boolean(),
@@ -239,11 +253,19 @@ export const Fleet = z.object({
   droplets: z.array(Droplet),
   cost: z.object({
     hourly_usd: z.number(),
-    month_to_date_usd: z.number(),
+    month_to_date_usd: z.number().nullable(),
     projected_month_usd: z.number(),
     budget_monthly_usd: z.number(),
   }),
   bandwidth: z.object({ pool_tb: z.number(), used_tb: z.number(), projected_tb: z.number() }),
+  error: z.string().optional(),
+  autoscale: z
+    .object({
+      last_error: z.string().optional(),
+      last_error_at: ts.optional(),
+      next_attempt_at: ts.optional(),
+    })
+    .optional(),
   settings: FleetSettings,
 });
 export const FleetOptions = z.object({
@@ -299,6 +321,7 @@ export type CampaignStatus = z.infer<typeof CampaignStatus>;
 export type CampaignOptions = z.infer<typeof CampaignOptions>;
 export type TimeSeries = z.infer<typeof TimeSeries>;
 export type ScanResult = z.infer<typeof ScanResult>;
+export type TLSInfo = z.infer<typeof TLSInfo>;
 export type WordPressRow = z.infer<typeof WordPressRow>;
 export type WordPressSummary = z.infer<typeof WordPressSummary>;
 export type Verdict = z.infer<typeof Verdict>;

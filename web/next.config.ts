@@ -1,19 +1,37 @@
 import type { NextConfig } from "next";
 
-// EM_API_URL set   -> /api/* is proxied to the real controller (same-origin for the browser).
-// EM_API_URL unset -> /api/v1/* is served by the in-process mock (app/api/v1/[...path]/route.ts).
+// The UI has no backend of its own: /api/* is proxied to the Go controller, so the
+// browser stays same-origin and the HttpOnly em_session cookie works without CORS.
+// Next.js bakes rewrites in at build time, so EM_API_URL must be set for `next build`
+// as well as `next dev` (e.g. EM_API_URL=http://127.0.0.1:8080). Uploads go through
+// this rewrite (streamed), never through a route handler (buffered, size-limited).
 const apiURL = process.env.EM_API_URL?.replace(/\/+$/, "");
+if (!apiURL && process.env.NODE_ENV !== "test") {
+  throw new Error("EM_API_URL is required: the controller URL the UI proxies /api/* to (e.g. http://127.0.0.1:8080)");
+}
 
 const config: NextConfig = {
   reactStrictMode: true,
-  env: { NEXT_PUBLIC_EM_MOCK: apiURL ? "0" : "1" },
+  poweredByHeader: false,
+  experimental: { proxyTimeout: 30 * 60 * 1000 }, // multi-GB dataset uploads
   async rewrites() {
-    if (!apiURL) return { beforeFiles: [], afterFiles: [], fallback: [] };
     return {
       beforeFiles: [{ source: "/api/:path*", destination: `${apiURL}/api/:path*` }],
       afterFiles: [],
       fallback: [],
     };
+  },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "same-origin" },
+        ],
+      },
+    ];
   },
 };
 

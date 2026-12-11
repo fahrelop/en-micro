@@ -1,0 +1,21 @@
+[Unit]
+Description=en-micro admin UI (Next.js)
+After=network-online.target em-controller.service
+Wants=network-online.target
+
+[Service]
+User=em
+WorkingDirectory=/opt/en-micro/web
+Environment=NODE_ENV=production
+Environment=EM_API_URL=http://127.0.0.1:8080
+ExecStart=/usr/bin/env node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=-/opt/en-micro/web/.next/cache
+
+[Install]
+WantedBy=multi-user.target
