@@ -72,7 +72,17 @@ type Manager struct {
 	optionsAt time.Time
 	bwBytes   map[int64]float64
 	bwAt      time.Time
+
+	// autoscale failure state (backoff + surfaced in the fleet view)
+	asErr     string
+	asErrAt   time.Time
+	asNext    time.Time
+	asBackoff time.Duration
 }
+
+// StuckAfter: a droplet whose agent is not online this long after creation
+// most likely failed cloud-init (download, checksum, unbound). Replace it.
+const StuckAfter = 10 * time.Minute
 
 // New creates a Manager.
 func New(cfg Config) *Manager {
@@ -247,6 +257,8 @@ type DropletView struct {
 	TransferTB     float64     `json:"transfer_tb"`
 	OutboundGB     float64     `json:"outbound_gb_month"`
 	Agent          *AgentBrief `json:"agent"`
+	// AgentStuck: created more than StuckAfter ago and its agent is not online.
+	AgentStuck bool `json:"agent_stuck"`
 }
 
 // AgentBrief is the agent bound to a droplet.
@@ -277,6 +289,11 @@ type View struct {
 		ProjectedTB float64 `json:"projected_tb"`
 		Note        string  `json:"note"`
 	} `json:"bandwidth"`
+	Autoscale struct {
+		LastError     string     `json:"last_error,omitempty"`
+		LastErrorAt   *time.Time `json:"last_error_at,omitempty"`
+		NextAttemptAt *time.Time `json:"next_attempt_at,omitempty"`
+	} `json:"autoscale"`
 	Settings Settings  `json:"settings"`
 	At       time.Time `json:"at"`
 }
@@ -297,6 +314,12 @@ func (m *Manager) Status(ctx context.Context) (*View, error) {
 	}
 	m.mu.Unlock()
 	v := &View{At: time.Now().UTC(), Droplets: []DropletView{}}
+	m.mu.Lock()
+	if m.asErr != "" {
+		at, next := m.asErrAt, m.asNext
+		v.Autoscale.LastError, v.Autoscale.LastErrorAt, v.Autoscale.NextAttemptAt = m.asErr, &at, &next
+	}
+	m.mu.Unlock()
 	settings, err := m.GetSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -344,6 +367,7 @@ func (m *Manager) Status(ctx context.Context) (*View, error) {
 		if a, err := m.cfg.Store.AgentByDroplet(ctx, d.ID); err == nil && a != nil {
 			dv.Agent = &AgentBrief{ID: a.ID, Online: a.Online, HostsPerSecond: a.HostsPerSecond, CPUPercent: a.CPUPercent, MemPercent: a.MemPercent, NetMbps: a.NetMbps}
 		}
+		dv.AgentStuck = now.Sub(d.CreatedAt) > StuckAfter && (dv.Agent == nil || !dv.Agent.Online)
 		v.Droplets = append(v.Droplets, dv)
 	}
 	sort.Slice(v.Droplets, func(i, j int) bool { return v.Droplets[i].Name < v.Droplets[j].Name })
@@ -608,6 +632,12 @@ func (m *Manager) Autoscale(ctx context.Context, every time.Duration) {
 		if err != nil || !s.Autoscale {
 			continue
 		}
+		m.mu.Lock()
+		wait := time.Now().Before(m.asNext)
+		m.mu.Unlock()
+		if wait {
+			continue
+		}
 		if _, err := m.token(ctx); err != nil {
 			continue
 		}
@@ -624,12 +654,37 @@ func (m *Manager) Autoscale(ctx context.Context, every time.Duration) {
 			continue
 		}
 		c, d, err := m.Scale(ctx, target, "autoscale")
+		m.autoscaleResult(err)
 		if err != nil {
-			m.cfg.Log.Warn("autoscale", "err", err)
+			m.cfg.Log.Warn("autoscale", "err", err, "retry_at", m.asNextAt())
 		} else {
 			m.cfg.Log.Info("autoscale", "target", target, "creating", c, "deleting", d)
 		}
 	}
+}
+
+// autoscaleResult records a scale attempt: errors back off exponentially
+// (1, 2, 4 … 30 min) so a failing DO call is not retried every minute.
+func (m *Manager) autoscaleResult(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		m.asErr, m.asBackoff, m.asNext = "", 0, time.Time{}
+		return
+	}
+	if m.asBackoff == 0 {
+		m.asBackoff = time.Minute
+	} else {
+		m.asBackoff = min(m.asBackoff*2, 30*time.Minute)
+	}
+	m.asErr, m.asErrAt, m.asNext = err.Error(), time.Now().UTC(), time.Now().UTC().Add(m.asBackoff)
+	m.view = nil
+}
+
+func (m *Manager) asNextAt() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.asNext
 }
 
 // AgentBinarySHA hashes a file (helper for Config.AgentSHA256).
