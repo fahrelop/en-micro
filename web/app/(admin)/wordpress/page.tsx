@@ -3,7 +3,7 @@ import { useDeferredValue, useState } from "react";
 import { useWordPress, useWordPressSummary } from "@/lib/api/hooks";
 import { wordPressExportURL, type WordPressFilters } from "@/lib/api/endpoints";
 import { Badge, Button, buttonClass, Card, ErrorNote, Field, Input, PageHeader, Select, Stat } from "@/components/ui";
-import { BarBreakdown } from "@/components/charts";
+import { BarBreakdown } from "@/components/bars";
 import { DataTable, FilterBar, Mono, StatusBadge } from "@/components/domain";
 import { ago, num } from "@/lib/format";
 

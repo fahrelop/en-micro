@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCampaigns, useStats } from "@/lib/api/hooks";
 import { Card, ErrorNote, PageHeader, Progress, Stat } from "@/components/ui";
-import { BarBreakdown } from "@/components/charts";
+import { BarBreakdown } from "@/components/bars";
 import { StatusBadge } from "@/components/domain";
 import { compact, duration, humanize, num, pct, rate, usd } from "@/lib/format";
 
