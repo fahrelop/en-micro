@@ -1,0 +1,21 @@
+# Development services. Production uses managed/hardened instances.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: em
+      POSTGRES_PASSWORD: em
+      POSTGRES_DB: em
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pg:/var/lib/postgresql/data]
+  minio:
+    image: minio/minio
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: em
+      MINIO_ROOT_PASSWORD: em-dev-password
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: [minio:/data]
+volumes:
+  pg: {}
+  minio: {}
