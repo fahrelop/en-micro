@@ -62,18 +62,18 @@ func TestPipelineEndToEnd(t *testing.T) {
 		Analyzers:    []analyze.Factory{wordpress.New(wordpress.Options{})},
 	})
 	p := New(Config{DNSWorkers: 16, HTTPWorkers: 32, PerIPLimit: 3, Resolver: static, Fetcher: f})
-	in := make(chan string)
-	out := make(chan fetch.Result, 16)
+	in := make(chan Item)
+	out := make(chan Output, 16)
 	go func() {
 		for _, h := range hosts {
-			in <- h
+			in <- Item{Host: h}
 		}
 		close(in)
 	}()
 	go p.Run(context.Background(), in, out)
 	got := map[string]fetch.Result{}
 	for r := range out {
-		got[r.Host] = r
+		got[r.Host] = r.Result
 	}
 	if len(got) != len(hosts) {
 		t.Fatalf("got %d results, want %d", len(got), len(hosts))

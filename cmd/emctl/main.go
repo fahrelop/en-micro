@@ -98,7 +98,7 @@ func scan(ctx context.Context, args []string) error {
 		Analyzers: []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components})}})
 	p := pipeline.New(pipeline.Config{DNSWorkers: o.dnsWorkers, HTTPWorkers: o.httpWorkers, PerIPLimit: o.perIP, Resolver: resolver, Fetcher: f})
 
-	hosts := make(chan string, 4096)
+	hosts := make(chan pipeline.Item, 4096)
 	go func() {
 		defer close(hosts)
 		seen := map[string]bool{}
@@ -111,13 +111,13 @@ func scan(ctx context.Context, args []string) error {
 			}
 			seen[h] = true
 			select {
-			case hosts <- h:
+			case hosts <- pipeline.Item{Host: h}:
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
-	results := make(chan fetch.Result, 4096)
+	results := make(chan pipeline.Output, 4096)
 	go p.Run(ctx, hosts, results)
 	bw := bufio.NewWriterSize(w, 256<<10)
 	defer bw.Flush()
@@ -132,7 +132,7 @@ func scan(ctx context.Context, args []string) error {
 				report(os.Stderr, p, time.Since(start))
 				return nil
 			}
-			enc.Encode(res)
+			enc.Encode(res.Result)
 		case <-tick.C:
 			report(os.Stderr, p, time.Since(start))
 		}
@@ -212,18 +212,18 @@ func bench(ctx context.Context, args []string) error {
 		DialOverride: func(_, _ string) string { return "127.0.0.1:" + port },
 		Analyzers:    []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components})}})
 	p := pipeline.New(pipeline.Config{DNSWorkers: o.dnsWorkers, HTTPWorkers: o.httpWorkers, PerIPLimit: o.perIP, Resolver: static, Fetcher: f})
-	hosts := make(chan string, 4096)
+	hosts := make(chan pipeline.Item, 4096)
 	go func() {
 		defer close(hosts)
 		for _, h := range hostsList {
 			select {
-			case hosts <- h:
+			case hosts <- pipeline.Item{Host: h}:
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
-	results := make(chan fetch.Result, 4096)
+	results := make(chan pipeline.Output, 4096)
 	start := time.Now()
 	go p.Run(ctx, hosts, results)
 	var verified, early int

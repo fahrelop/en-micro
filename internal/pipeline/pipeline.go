@@ -68,21 +68,34 @@ func New(cfg Config) *Pipeline {
 	return &Pipeline{cfg: cfg, limit: newIPLimiter(cfg.PerIPLimit)}
 }
 
+// Item is one host to scan; Ref is carried through to the Output untouched
+// (the agent uses it to route results back to their work block).
+type Item struct {
+	Host string
+	Ref  any
+}
+
+// Output is a finished scan.
+type Output struct {
+	Ref any
+	fetch.Result
+}
+
 type resolved struct {
-	host  string
+	Item
 	ipKey string
 	dnsMS float64
 }
 
 // Run consumes hosts until in is closed (or ctx ends) and closes out when all
 // results have been emitted.
-func (p *Pipeline) Run(ctx context.Context, in <-chan string, out chan<- fetch.Result) {
+func (p *Pipeline) Run(ctx context.Context, in <-chan Item, out chan<- Output) {
 	ready := make(chan resolved, p.cfg.HTTPWorkers*2)
-	emit := func(r fetch.Result) {
+	emit := func(ref any, r fetch.Result) {
 		p.Stats.Done.Add(1)
 		p.Stats.Bytes.Add(r.Bytes)
 		p.Stats.count(r.Outcome)
-		out <- r
+		out <- Output{Ref: ref, Result: r}
 	}
 
 	var dnsWG sync.WaitGroup
@@ -90,7 +103,8 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan string, out chan<- fetch.R
 		dnsWG.Add(1)
 		go func() {
 			defer dnsWG.Done()
-			for host := range in {
+			for item := range in {
+				host := item.Host
 				p.Stats.In.Add(1)
 				start := time.Now()
 				lctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -100,7 +114,7 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan string, out chan<- fetch.R
 				if err != nil {
 					r := fetch.Result{Host: host, Outcome: fetch.Classify(err), FetchedAt: start.UTC()}
 					r.Timing.DNS, r.Timing.Total = dms, dms
-					emit(r)
+					emit(item.Ref, r)
 					continue
 				}
 				p.Stats.Resolved.Add(1)
@@ -109,7 +123,7 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan string, out chan<- fetch.R
 					key = c[0].IP.String()
 				}
 				select {
-				case ready <- resolved{host: host, ipKey: key, dnsMS: dms}:
+				case ready <- resolved{Item: item, ipKey: key, dnsMS: dms}:
 				case <-ctx.Done():
 					return
 				}
@@ -133,16 +147,16 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan string, out chan<- fetch.R
 // httpWorker fetches resolved hosts. When a host's IP is at its cap the item
 // goes to a small local backlog and the worker takes other work instead of
 // blocking, so one busy shared-hosting IP cannot stall the fleet.
-func (p *Pipeline) httpWorker(ctx context.Context, ready <-chan resolved, emit func(fetch.Result)) {
+func (p *Pipeline) httpWorker(ctx context.Context, ready <-chan resolved, emit func(any, fetch.Result)) {
 	const backlogCap = 8
 	var backlog []resolved
 	do := func(item resolved, release func()) {
 		defer release()
 		p.Stats.HTTP.Add(1)
-		r := p.cfg.Fetcher.Fetch(ctx, item.host)
+		r := p.cfg.Fetcher.Fetch(ctx, item.Host)
 		r.Timing.DNS = item.dnsMS
 		r.Timing.Total += item.dnsMS
-		emit(r)
+		emit(item.Ref, r)
 	}
 	tryBacklog := func() bool {
 		for i, item := range backlog {
