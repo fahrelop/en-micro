@@ -26,8 +26,9 @@ under `internal/analyze/wordpress/testdata/`.
 - [ ] Controller VM up (4 vCPU / 8 GB minimum), PostgreSQL 16 tuned (production-readiness §4.4),
       Caddy (`deploy/Caddyfile`) or an AWS ALB with a certificate; `EM_TRUST_PROXY=1`.
 - [ ] `/etc/en-micro/controller.env` complete (`docs/deploy.md`), mode 0600.
-- [ ] Scanner info page + opt-out form live at the `hostname_domain`. Settings has `info_url` and
-      `abuse_email`, and the abuse mailbox is monitored.
+- [ ] Public site live at `https://en-micro.online`; `/scanner` shows the right abuse address.
+      Settings has Info URL `https://en-micro.online/scanner` and the abuse email, and the abuse
+      mailbox is monitored.
 - [ ] DO token with droplet read/write, monitoring read and billing read scopes. Droplet limit ≥ 8.
 - [ ] Backups: `systemctl enable --now em-backup.timer`; ran once by hand; restore test done.
 - [ ] Monitoring: `/api/v1/health` uptime check + `/metrics` scrape or a cron check (alerts A1–A9).
@@ -59,6 +60,8 @@ Fill the *Result* column as you go. Times are guidance.
 | 17 | end | Import that export as a dataset | `ready`; domains = export count | |
 | 18 | end | Fleet → scale to 0 | all droplets gone in the DO dashboard; agents revoked; no orphan droplets | |
 | 19 | end | Run backup now: `systemctl start em-backup` | object in `internet-map/backups/`, verified | |
+| 20 | end | Public site: search `app="wordpress"` and a CMS seen in the campaign; open a host; sign up; create an API key; search with it (`site` contract + smoke tests against `https://en-micro.online`) | results match the campaign; host page complete; key works; `https://en-micro.online/api/v1/health` is 404 | |
+| 21 | end | Opt-out a domain from the campaign (step 11 domain) and search it on the public site | not found | |
 
 ## Abort rules (stop campaign, scale to 0, investigate)
 

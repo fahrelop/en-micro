@@ -51,6 +51,13 @@ transaction as the results, from a staged copy in host order. A newer observatio
 retried or late older batch changes nothing. Results retention never prunes it; opt-outs delete from it.
 Host substring search uses a `pg_trgm` index. ~800 B per host including indexes.
 
+## Public product: en-micro lens
+
+`site/` (Next.js, `en-micro.online`) → `/api/lens/v1` (`internal/api/lens.go`) → `internal/query`
+compiles the FOFA-style query to parameterized SQL → `assets`. Public accounts, sessions and API keys
+are separate tables from the admin's (`lens_*`); plan limits are enforced per IP (anonymous, in
+memory) and per account (daily results, in `lens_usage`). Contract: `docs/lens-api.md`.
+
 ## Correctness rules
 
 - Block leases are **fenced by generation**: a stale agent (expired lease, re-leased block)

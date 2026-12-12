@@ -3,13 +3,20 @@
 ## Controller host
 
 One VM (4 vCPU / 8 GB, AWS or DigitalOcean, Ubuntu 24.04) runs PostgreSQL 16, the Go controller,
-the admin UI (Next.js) and Caddy. **One HTTPS domain serves everything** (`deploy/Caddyfile`):
+the admin UI and the public site (both Next.js) and Caddy. **Two HTTPS domains**:
 
-| Path | Goes to | Used by |
-|---|---|---|
-| `/agent/*` | controller `127.0.0.1:8080` | droplet agents |
-| `/api/*`, `/metrics` | controller `127.0.0.1:8080` | admin UI (same origin), scripts, monitoring |
-| everything else | admin UI `127.0.0.1:3000` | your browser |
+| Domain | Path | Goes to | Used by |
+|---|---|---|---|
+| `admin.en-micro.online` (`deploy/Caddyfile`) | `/agent/*` | controller `127.0.0.1:8080` | droplet agents |
+| | `/api/*`, `/metrics` | controller `127.0.0.1:8080` | admin UI (same origin), scripts, monitoring |
+| | everything else | admin UI `127.0.0.1:3000` | you |
+| `en-micro.online` (`deploy/Caddyfile.lens`) | `/api/lens/*` | controller `127.0.0.1:8080` | public site, API users |
+| | `/api/*` (other), `/agent/*`, `/metrics` | `404` | nobody: never exposed publicly |
+| | everything else | public site `127.0.0.1:3001` | visitors |
+| `www.en-micro.online` | | `301` to `en-micro.online` | |
+
+DNS: A (and AAAA) records for `en-micro.online`, `www.en-micro.online` and `admin.en-micro.online`
+pointing at the VM; ports 80 and 443 open. Caddy obtains the certificates.
 
 Install or upgrade (idempotent; re-run after `git pull`):
 
@@ -18,24 +25,36 @@ apt-get install -y postgresql caddy           # plus Go (go.mod version) and Nod
 sudo -u postgres createuser em && sudo -u postgres createdb -O em em
 sudo -u postgres psql -c "ALTER USER em PASSWORD '…'"
 git clone https://github.com/fahrelop/en-micro && cd en-micro
-sudo deploy/install.sh ctl.example.com        # 1st run writes /etc/en-micro/controller.env and stops
-sudoedit /etc/en-micro/controller.env         # database URL, S3 keys
-sudo deploy/install.sh ctl.example.com        # builds, installs, starts, configures HTTPS, runs preflight
+sudo deploy/install.sh admin.en-micro.online en-micro.online   # 1st run writes /etc/en-micro/controller.env and stops
+sudoedit /etc/en-micro/controller.env                          # database URL, S3 keys
+sudo deploy/install.sh admin.en-micro.online en-micro.online   # builds, installs, starts, HTTPS, preflight
 ```
 
-The script builds the controller, `emctl` and the linux/amd64 agent, builds the UI, installs
-`em-controller`, `em-web` and `em-backup.timer`, writes the Caddyfile for your domain and ends with
-`emctl preflight` (must show 0 FAIL). The first run generates the admin password, the admin API key
-and `EM_SECRET_KEY` into `/etc/en-micro/controller.env`. **Never change `EM_SECRET_KEY` later**:
-it decrypts the stored DigitalOcean token.
+The script builds the controller, `emctl` and the linux/amd64 agent, builds the admin UI and the
+public site, installs `em-controller`, `em-web`, `em-site` and `em-backup.timer`, writes the Caddyfile
+for both domains and ends with `emctl preflight` (must show 0 FAIL). Without the second argument it
+installs the admin side only. The first run generates the admin password, the admin API key and
+`EM_SECRET_KEY` into `/etc/en-micro/controller.env`. **Never change `EM_SECRET_KEY` later**: it
+decrypts the stored DigitalOcean token. The scanner page shows `abuse@<public domain>`; set
+`LENS_ABUSE_EMAIL` when running the script to use another address.
+
+After the first install, in the admin UI → **Settings**: set **Info URL** to
+`https://en-micro.online/scanner` and **Abuse email** to the mailbox you read. The scanner's
+User-Agent then points site owners to the public opt-out page; preflight warns until this is done.
 
 Before the first live scan: `docs/launch-test.md`. Check UI ↔ API compatibility after every
 upgrade:
 
 ```sh
-cd web && EM_LIVE_URL=https://ctl.example.com EM_LIVE_KEY=$EM_ADMIN_API_KEY npx vitest run lib/api/contract.live.test.ts
-BASE_URL=https://ctl.example.com EM_ADMIN_USER=admin EM_ADMIN_PASSWORD=… npm run smoke   # browser, read-mostly
+cd web && EM_LIVE_URL=https://admin.en-micro.online EM_LIVE_KEY=$EM_ADMIN_API_KEY npx vitest run lib/api/contract.live.test.ts
+BASE_URL=https://admin.en-micro.online EM_ADMIN_USER=admin EM_ADMIN_PASSWORD=… npm run smoke   # browser, read-mostly
+cd ../site && EM_LIVE_URL=https://en-micro.online npx vitest run lib/api/contract.live.test.ts   # creates one test account
+BASE_URL=https://en-micro.online npm run smoke                                                    # creates one test account
 ```
+
+Test accounts are named `contract-…@example.org` / `smoke-…@example.org`; remove them with
+`emctl lens-user disable <email>` if you like. Public-account support: `emctl lens-user
+reset-password <email>` (there is no email service yet).
 
 Monitoring: `GET /metrics` (Prometheus text, `Authorization: Bearer $EM_ADMIN_API_KEY`) and
 `GET /api/v1/health`. Alert thresholds and the runbook are in `docs/production-readiness.md`.
@@ -60,6 +79,7 @@ Monitoring: `GET /metrics` (Prometheus text, `Authorization: Bearer $EM_ADMIN_AP
 | `EM_SECURE_COOKIE=0` | | only for plain-HTTP local development |
 | `EM_TRUST_PROXY=1` | behind a proxy | use the last `X-Forwarded-For` hop as the client IP (Caddy/ALB) |
 | `EM_ADMIN_ALLOW_CIDRS` | | e.g. `203.0.113.0/24,198.51.100.7`: only these sources may use `/api/v1` and `/metrics` (agents unaffected) |
+| `EM_LENS_URL` | | public site URL (`https://en-micro.online`), checked by `emctl preflight` |
 | `EM_RESULTS_RETENTION_DAYS` | | default `30`: raw results older than this are pruned hourly (counters and the WordPress inventory are kept); `0` keeps everything |
 
 ## DigitalOcean
@@ -67,10 +87,9 @@ Monitoring: `GET /metrics` (Prometheus text, `Authorization: Bearer $EM_ADMIN_AP
 1. Create a token with droplet read/write, monitoring read and billing read scopes.
 2. Admin UI → Fleet → paste the token (stored encrypted; never shown again), set region,
    size, budget, min/max (5–8) and an optional `hostname_domain`.
-3. **Set `hostname_domain`** to a domain you control (e.g. `scan.example.com`) and serve a page there
-   explaining the scanner and the opt-out form: droplets are named with that FQDN, so DigitalOcean
-   sets matching reverse DNS. Set `info_url` and `abuse_email` in Settings so the User-Agent
-   points to it.
+3. **Set `hostname_domain`** to a domain you control (e.g. `scan.en-micro.online`): droplets are
+   named with that FQDN, so DigitalOcean sets matching reverse DNS. The public scanner page is
+   `https://en-micro.online/scanner`; Settings → Info URL must point to it (see above).
 4. Create droplets. Each boots, installs unbound and the agent (checksum-verified), and appears
    online within ~2 minutes. Replacing a droplet gives it a new IP (use after abuse complaints).
 

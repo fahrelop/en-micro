@@ -1,8 +1,11 @@
 #!/bin/bash
-# Install or upgrade en-micro (controller + admin UI + backups) on an Ubuntu 24.04 VM.
-# Run as root from a checkout of the repository:
+# Install or upgrade en-micro (controller + admin UI + public site + backups) on an
+# Ubuntu 24.04 VM. Run as root from a checkout of the repository:
 #
-#   sudo deploy/install.sh ctl.example.com
+#   sudo deploy/install.sh admin.en-micro.online en-micro.online
+#
+# The first domain serves the admin UI, the admin API, the agent API and /metrics.
+# The optional second domain serves the public site en-micro lens and /api/lens/*.
 #
 # Idempotent: re-run it after `git pull` to upgrade. It never touches the database
 # contents (migrations run when the controller starts) and never overwrites an
@@ -12,7 +15,8 @@
 #   apt-get install -y postgresql caddy        # + Go from go.dev, Node from nodejs.org
 set -euo pipefail
 
-DOMAIN=${1:?usage: deploy/install.sh <domain, e.g. ctl.example.com>}
+DOMAIN=${1:?usage: deploy/install.sh <admin domain> [public domain], e.g. admin.en-micro.online en-micro.online}
+LENS_DOMAIN=${2:-}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 PREFIX=/opt/en-micro
 cd "$REPO"
@@ -32,17 +36,29 @@ install -m 0755 bin/controller bin/emctl deploy/em-backup.sh "$PREFIX/bin/"
 # The agent binary served to droplets: replacing it triggers a rolling agent upgrade.
 install -m 0644 bin/em-agent "$PREFIX/bin/em-agent"
 
+# build_next <source dir> <install dir> [ENV=value ...]: build a Next.js app and swap it in.
+build_next() {
+	local src=$1 dst=$2
+	shift 2
+	rm -rf "$dst.new"
+	mkdir -p "$dst.new"
+	(cd "$src" && npm ci --no-audit --no-fund && env EM_API_URL=http://127.0.0.1:8080 "$@" npm run build)
+	cp -a "$src/.next" "$src/package.json" "$src/package-lock.json" "$src/next.config.ts" "$dst.new/"
+	[ -d "$src/public" ] && cp -a "$src/public" "$dst.new/"
+	(cd "$dst.new" && npm ci --omit=dev --no-audit --no-fund)
+	chown -R em:em "$dst.new"
+	rm -rf "$dst.old"
+	[ -d "$dst" ] && mv "$dst" "$dst.old"
+	mv "$dst.new" "$dst"
+}
+
 echo "== build admin UI"
-rm -rf "$PREFIX/web.new"
-mkdir -p "$PREFIX/web.new"
-(cd web && npm ci --no-audit --no-fund && EM_API_URL=http://127.0.0.1:8080 npm run build)
-cp -a web/.next web/package.json web/package-lock.json web/next.config.ts "$PREFIX/web.new/"
-[ -d web/public ] && cp -a web/public "$PREFIX/web.new/"
-(cd "$PREFIX/web.new" && npm ci --omit=dev --no-audit --no-fund)
-chown -R em:em "$PREFIX/web.new"
-rm -rf "$PREFIX/web.old"
-[ -d "$PREFIX/web" ] && mv "$PREFIX/web" "$PREFIX/web.old"
-mv "$PREFIX/web.new" "$PREFIX/web"
+build_next web "$PREFIX/web"
+
+if [ -n "$LENS_DOMAIN" ]; then
+	echo "== build public site (en-micro lens)"
+	build_next site "$PREFIX/site" LENS_ABUSE_EMAIL="${LENS_ABUSE_EMAIL:-abuse@$LENS_DOMAIN}"
+fi
 
 echo "== configuration"
 if [ ! -f /etc/en-micro/controller.env ]; then
@@ -60,6 +76,8 @@ EM_SECRET_KEY=$(openssl rand -hex 32)
 EM_DATA_DIR=/var/lib/en-micro
 EM_AGENT_BINARY=$PREFIX/bin/em-agent
 EM_RESULTS_RETENTION_DAYS=30
+# Public site, checked by emctl preflight (empty: no public site)
+EM_LENS_URL=${LENS_DOMAIN:+https://$LENS_DOMAIN}
 # S3 (defaults: bucket remotionlambda-datasets-web, region us-east-2)
 EM_S3_ACCESS_KEY=
 EM_S3_SECRET_KEY=
@@ -68,6 +86,10 @@ EOF
 	chmod 0600 /etc/en-micro/controller.env
 	echo "   wrote /etc/en-micro/controller.env: set EM_DATABASE_URL and S3 keys, then re-run."
 	echo "   The generated admin password and API key are in that file (keep it secret)."
+fi
+if [ -n "$LENS_DOMAIN" ] && ! grep -q '^EM_LENS_URL=.' /etc/en-micro/controller.env; then
+	sed -i '/^EM_LENS_URL=/d' /etc/en-micro/controller.env
+	echo "EM_LENS_URL=https://$LENS_DOMAIN" >>/etc/en-micro/controller.env
 fi
 chown root:em /etc/en-micro/controller.env
 chmod 0640 /etc/en-micro/controller.env
@@ -88,10 +110,20 @@ done
 curl -fsS http://127.0.0.1:8080/api/v1/health || { journalctl -u em-controller -n 50 --no-pager; exit 1; }
 echo
 systemctl restart em-web
+if [ -n "$LENS_DOMAIN" ]; then
+	install -m 0644 deploy/em-site.service /etc/systemd/system/
+	systemctl daemon-reload
+	systemctl enable em-site
+	systemctl restart em-site
+fi
 systemctl start em-backup.timer
 
 echo "== HTTPS (Caddy)"
 sed "s/ctl.example.com/$DOMAIN/" deploy/Caddyfile >/etc/caddy/Caddyfile
+if [ -n "$LENS_DOMAIN" ]; then
+	echo >>/etc/caddy/Caddyfile
+	sed "s/lens.example.com/$LENS_DOMAIN/g" deploy/Caddyfile.lens >>/etc/caddy/Caddyfile
+fi
 mkdir -p /var/log/caddy
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl reload caddy || systemctl restart caddy
@@ -103,5 +135,8 @@ sudo -u em -E "$PREFIX/bin/emctl" preflight || {
 	exit 1
 }
 echo
-echo "Done: https://$DOMAIN (user ${EM_ADMIN_USER:-admin}; password in /etc/en-micro/controller.env)."
+echo "Done: admin https://$DOMAIN (user ${EM_ADMIN_USER:-admin}; password in /etc/en-micro/controller.env)."
+if [ -n "$LENS_DOMAIN" ]; then
+	echo "      public https://$LENS_DOMAIN (set Settings → Info URL to https://$LENS_DOMAIN/scanner)."
+fi
 echo "Next: docs/launch-test.md"

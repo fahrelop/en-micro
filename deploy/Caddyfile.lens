@@ -1,0 +1,30 @@
+# Public site en-micro lens (appended by install.sh when a public domain is given):
+#   /api/lens/*  → Go controller (public search API only)
+#   everything else → public site, Next.js (127.0.0.1:3001)
+# The admin API, agent API and /metrics are NOT served on this domain.
+lens.example.com {
+	encode gzip
+
+	@lens path /api/lens/*
+	handle @lens {
+		reverse_proxy 127.0.0.1:8080
+	}
+	@internal path /api/* /agent/* /metrics
+	handle @internal {
+		respond 404
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3001
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+	}
+	log {
+		output file /var/log/caddy/lens.access.log
+	}
+}
+
+www.lens.example.com {
+	redir https://lens.example.com{uri} permanent
+}

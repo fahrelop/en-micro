@@ -157,6 +157,33 @@ func preflight(ctx context.Context, args []string) error {
 		p.check("url: agent API reachable (expects 401 without token)", err == nil && resp.StatusCode == 401, statusOrErr(resp, err))
 	}
 
+	// --- public site (en-micro lens) ---
+	if lens := strings.TrimSuffix(os.Getenv("EM_LENS_URL"), "/"); !*skipURL && lens != "" {
+		hc := &http.Client{Timeout: 15 * time.Second}
+		get := func(path string) (*http.Response, error) {
+			resp, err := hc.Get(lens + path)
+			if err == nil {
+				io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+				resp.Body.Close()
+			}
+			return resp, err
+		}
+		p.check("lens: EM_LENS_URL is https", strings.HasPrefix(lens, "https://"), "the public site carries logins and API keys")
+		resp, err := get("/")
+		p.check("lens: GET "+lens+"/", err == nil && resp.StatusCode == 200, statusOrErr(resp, err))
+		resp, err = get("/api/lens/v1/overview")
+		p.check("lens: public API answers", err == nil && resp.StatusCode == 200, statusOrErr(resp, err))
+		resp, err = get("/api/v1/health")
+		p.check("lens: admin API not served on the public domain (expects 404)", err == nil && resp.StatusCode == 404, statusOrErr(resp, err))
+		if st != nil {
+			if settings, err := st.GetSettings(ctx); err == nil {
+				p.warn("lens: Settings → Info URL points to the public scanner page", strings.HasPrefix(settings.InfoURL, lens),
+					fmt.Sprintf("info_url=%q; set it to %s/scanner so site owners can find the opt-out", settings.InfoURL, lens))
+				p.warn("lens: Settings → Abuse email set", settings.AbuseEmail != "", "site owners need a contact")
+			}
+		}
+	}
+
 	// --- DigitalOcean ---
 	if !*skipDO && st != nil {
 		fl := fleet.New(fleet.Config{Store: st, SecretKey: key, EnvToken: os.Getenv("EM_DO_TOKEN")})
