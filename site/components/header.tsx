@@ -61,7 +61,7 @@ export function Header() {
             <Logo />
           </span>
         </Link>
-        <nav className="flex items-center gap-0.5 sm:gap-1">
+        <nav className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
           {NAV.map((n) => (
             <Link
               key={n.href}
@@ -75,7 +75,7 @@ export function Header() {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <ThemeToggle />
           {me.data?.user ? (
             <Link href="/account" className="rounded-lg px-3 py-1.5 text-sm text-ink-700 hover:bg-ink-100 dark:text-ink-200 dark:hover:bg-ink-800" title={me.data.user.email}>
@@ -86,8 +86,9 @@ export function Header() {
               <Link href="/login" className="hidden rounded-lg px-3 py-1.5 text-sm sm:inline text-ink-600 hover:text-ink-900 dark:text-ink-300 dark:hover:text-ink-50">
                 Log in
               </Link>
-              <Link href="/signup" className="whitespace-nowrap rounded-lg bg-beam-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-beam-700 dark:bg-beam-400 dark:text-ink-950 dark:hover:bg-beam-300">
-                Sign up free
+              <Link href="/signup" className="whitespace-nowrap rounded-lg bg-beam-600 px-2.5 py-1.5 text-sm font-medium text-white hover:bg-beam-700 sm:px-3 dark:bg-beam-400 dark:text-ink-950 dark:hover:bg-beam-300">
+                <span className="sm:hidden">Sign up</span>
+                <span className="hidden sm:inline">Sign up free</span>
               </Link>
             </>
           )}

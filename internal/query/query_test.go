@@ -103,14 +103,46 @@ var sample = map[string]string{
 }
 
 // rebuild prints a parsed query with every value replaced by the field's sample.
+// It adds only the parentheses the tree needs (&& binds tighter than ||, both
+// are left-associative), so it never nests deeper than the original query:
+// wrapping every Bool turned a valid 10-term chain into 9 levels and broke the
+// fuzz test in CI.
 func rebuild(n Node) string {
 	switch n := n.(type) {
 	case Bool:
-		return "(" + rebuild(n.Left) + " " + n.Op + " " + rebuild(n.Right) + ")"
+		l, r := rebuild(n.Left), rebuild(n.Right)
+		if lb, ok := n.Left.(Bool); ok && n.Op == "&&" && lb.Op == "||" {
+			l = "(" + l + ")"
+		}
+		if rb, ok := n.Right.(Bool); ok && (rb.Op == n.Op || (n.Op == "&&" && rb.Op == "||")) {
+			r = "(" + r + ")"
+		}
+		return l + " " + n.Op + " " + r
 	case Term:
 		return n.Field + n.Op + `"` + sample[n.Field] + `"`
 	}
 	return ""
+}
+
+// The rebuilt query parses to the same tree as the original, without deeper nesting.
+func TestRebuildKeepsStructure(t *testing.T) {
+	for _, q := range []string{
+		strings.TrimSuffix(strings.Repeat(`"a" && `, 10), " && "), // the CI fuzz failure
+		`"a" || "b" && "c"`, `("a" || "b") && "c"`, `"a" && ("b" && "c")`, `"a" || ("b" || "c")`, `("a" && "b") || "c"`,
+		`(((((((("a"))))))))`, `"a" && ("b" || ("c" && ("d" || "e")))`,
+	} {
+		n, err := Parse(q)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		m, err := Parse(rebuild(n))
+		if err != nil {
+			t.Fatalf("%s → %s: %v", q, rebuild(n), err)
+		}
+		if rebuild(m) != rebuild(n) {
+			t.Errorf("%s: structure changed: %s vs %s", q, rebuild(n), rebuild(m))
+		}
+	}
 }
 
 var placeholder = regexp.MustCompile(`\$\d+`)
@@ -128,7 +160,7 @@ func TestEveryFieldHasASample(t *testing.T) {
 // the SQL) and every placeholder has an argument.
 func FuzzQuery(f *testing.F) {
 	for _, s := range []string{`app="joomla"`, `"shop" && server!="nginx"`, `(domain="go.id" || ip="10.0.0.0/8") && status_code="200"`,
-		`app="x\"'; DROP TABLE assets; --"`, `cert.issuer=="Let's Encrypt"`, `version=="6.6.2"`, `((("a")))`, `a=b`, "\x00\"", `after="2026-02-30"`} {
+		`app="x\"'; DROP TABLE assets; --"`, `cert.issuer=="Let's Encrypt"`, `version=="6.6.2"`, `((("a")))`, `a=b`, strings.TrimSuffix(strings.Repeat(`"a"&&`, 10), "&&"), "\x00\"", `after="2026-02-30"`} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, q string) {

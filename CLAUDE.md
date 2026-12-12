@@ -127,6 +127,8 @@ online.
 | The public-IP filter accepted IPv6 transition ranges that embed IPv4 (6to4 `2002::/16`, Teredo, NAT64 local-use) and site-local `fec0::/10`: a redirect to `[2002:a9fe:a9fe::1]` got a response | `dnsx.TestPublicIP`, `fetch.TestRedirectToNonPublicIsBlocked` |
 | `host(ip)` in the asset column list made `ORDER BY host` ambiguous: every search failed | `api.TestLensEveryFieldRunsInPostgres` |
 | Query text drawn with font ligatures (`!=` as `≠`, `==` as one bar) misled users about what to type | `site/app/globals.css` disables ligatures in mono text |
+| Public site header 7 px wider than a 390 px phone with DejaVu fonts (CI); local fonts were narrower and hid it | `site/scripts/smoke.mjs` phone step forces DejaVu fonts |
+| Fuzz harness `rebuild` wrapped every `&&` in parentheses, so a valid 10-term query came back nested past the 8-level limit | `query.TestRebuildKeepsStructure` |
 | Invalid UTF-8 produced a punycode host that did not normalize to itself (export → re-import lost it) | `FuzzNormalize` corpus `testdata/fuzz/FuzzNormalize/81336eb74822fbd1` |
 
 Failure-injection tests live in `internal/api/failure_test.go` (scripted fake agent, harness

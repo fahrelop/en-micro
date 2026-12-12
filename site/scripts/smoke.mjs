@@ -114,10 +114,20 @@ await step("theme toggle persists", async () => {
 
 await step("phone layout", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${BASE}/search?q=${encodeURIComponent('app="joomla"')}`);
+  // Check with wide fonts, whatever this machine has installed: CI falls back to DejaVu, where
+  // the header overflowed by 7 px, while narrower local fonts hid it.
+  const wideFonts =
+    '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; } .font-mono, .font-mono *, code, pre, input { font-family: "DejaVu Sans Mono", "Courier New", monospace !important; }';
+  const search = `/search?q=${encodeURIComponent('app="joomla"')}`;
+  for (const path of ["/", search, "/docs", "/scanner", "/signup"]) {
+    await page.goto(`${BASE}${path}`);
+    if (path === search) await page.locator("article").first().waitFor();
+    await page.addStyleTag({ content: wideFonts });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (wide > 1) throw new Error(`${path} scrolls sideways on a phone by ${wide}px`);
+  }
+  await page.goto(`${BASE}${search}`);
   await page.locator("article").first().waitFor();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  if (overflow) throw new Error("page scrolls sideways on a phone");
   await page.getByRole("link", { name: "Docs" }).waitFor();
   await shot("phone-search");
 });
