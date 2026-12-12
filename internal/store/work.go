@@ -393,7 +393,7 @@ func insertResults(ctx context.Context, tx pgx.Tx, campaignID string, results []
 			return err
 		}
 	}
-	return nil
+	return upsertAssets(ctx, tx, assetRows(campaignID, results))
 }
 
 func nullJSON(b []byte) any {

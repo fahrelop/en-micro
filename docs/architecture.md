@@ -10,7 +10,7 @@ Controller (Go) ── PostgreSQL ── S3
 Agents on 5–8 DigitalOcean droplets
    lease → DNS stage → HTTP stage → WordPress + CMS analyzers → batched upload (500 results)
    ▼
-results + per-campaign counters + wp_inventory (one row per canonical host)
+results + per-campaign counters + wp_inventory + assets (one row per canonical host each)
    ▼
 Export: verified hosts → internet-map/datasets/<sha>/wordpress-all-time.txt.gz (+ JSONL details, latest.json)
 ```
@@ -41,6 +41,15 @@ Export: verified hosts → internet-map/datasets/<sha>/wordpress-all-time.txt.gz
 
 `emctl bench` measures the engine offline against a local TLS server that impersonates
 thousands of hosts (WordPress, plain, slow, dead).
+
+## Search index (`assets`)
+
+One row per canonical host (leading `www.` stripped) that answered HTTP: IP, status, final URL,
+`Server`/`X-Powered-By`/`Content-Type`, TLS facts, the strongest CMS with its verdict, every detected
+technology (`techs`, GIN-indexed) with versions, and WordPress components. Written in the same
+transaction as the results, from a staged copy in host order. A newer observation replaces the row; a
+retried or late older batch changes nothing. Results retention never prunes it; opt-outs delete from it.
+Host substring search uses a `pg_trgm` index. ~800 B per host including indexes.
 
 ## Correctness rules
 

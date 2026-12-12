@@ -20,7 +20,7 @@ campaign create ──► store.CreateCampaign ──► blocks of 2,000 hosts
 agent ──lease──► store.LeaseBlocks (opt-out filtered) ──► agent pipeline:
       dnsx (cached, single-flight) ► fetch (1 GET, HTTPS→HTTP, ≤3 redirects, TLS unverified)
       ► analyze.Run (+ wordpress and cms analyzers, early exit) ──results (gzip)──► store.SubmitResults
-store.SubmitResults ──► results, wp_inventory, counters (campaign_outcomes, campaign_minutes)
+store.SubmitResults ──► results, wp_inventory, assets (search index), counters (campaign_outcomes, campaign_minutes)
 export.Exporter ──► wordpress-all-time.txt.gz + JSONL details in S3, verified by read-back
 fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged en-micro-agent)
 ```
@@ -74,12 +74,13 @@ online.
    (campaign_id, host). `insertResults` locks existing rows in host order, then upserts, then
    applies deltas: a new row is +1; a changed outcome is −old +new; an unchanged retry is 0.
    Never `count += n` blindly. Verify with `store.VerifyCampaign` (`emctl verify-campaign`).
-3. **Deterministic lock order.** Multi-row writes (results, counters, wp_inventory) are sorted
+3. **Deterministic lock order.** Multi-row writes (results, counters, wp_inventory, assets) are sorted
    by key to avoid deadlocks between concurrent agents.
 4. **Response bodies are never stored.** Only headers, findings, TLS facts and timing.
 5. **Non-public IPs are refused** (dnsx `PublicIP`). Scanning must never reach private,
    loopback or metadata addresses. `AllowPrivate` exists only for tests.
-6. **Opt-out applies at lease time** (`LeaseBlocks`), so it covers old datasets immediately.
+6. **Opt-out applies at lease time** (`LeaseBlocks`), so it covers old datasets immediately, and
+   `AddOptOut` deletes the domain and its subdomains from `assets` in the same transaction.
 7. **DO actions only touch droplets tagged `en-micro-agent`** (`Manager.owned`).
    Budget and droplet-limit checks run before every create.
 8. **Secrets never leave**: DO token (AES-GCM with `EM_SECRET_KEY`), agent tokens and session

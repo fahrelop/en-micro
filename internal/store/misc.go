@@ -95,8 +95,13 @@ func (s *Store) ListOptOut(ctx context.Context, q string, limit int, cursor int6
 // AddOptOut inserts a pattern.
 func (s *Store) AddOptOut(ctx context.Context, pattern, reason string) (OptOut, error) {
 	var o OptOut
-	err := s.Pool.QueryRow(ctx, `INSERT INTO optout(pattern,reason) VALUES ($1,NULLIF($2,'')) ON CONFLICT (pattern) DO UPDATE SET reason=EXCLUDED.reason RETURNING id,pattern,reason,created_at`, pattern, reason).
-		Scan(&o.ID, &o.Pattern, &o.Reason, &o.CreatedAt)
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO optout(pattern,reason) VALUES ($1,NULLIF($2,'')) ON CONFLICT (pattern) DO UPDATE SET reason=EXCLUDED.reason RETURNING id,pattern,reason,created_at`, pattern, reason).
+			Scan(&o.ID, &o.Pattern, &o.Reason, &o.CreatedAt); err != nil {
+			return err
+		}
+		return deleteAssetsUnder(ctx, tx, pattern) // hidden from search at once, not only from future scans
+	})
 	return o, err
 }
 

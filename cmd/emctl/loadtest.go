@@ -491,11 +491,18 @@ func (a *simAgent) result(host string) fetch.Result {
 		TLS:    &fetch.TLSInfo{Valid: true, Version: "TLS 1.3", Subject: host, Issuer: "R11", NotAfter: now.Add(60 * 24 * time.Hour), SANs: 2},
 		Timing: fetch.Timings{DNS: 20, Connect: 80, TLS: 120, TTFB: 300, Total: 420}, FetchedAt: now}
 	if a.rng.Float64() < a.wp/0.45 {
-		res.Findings = []analyze.Finding{{Tech: "wordpress", Verdict: "verified", Version: "6.7.1", Evidence: []string{"generator meta", "rest link header"},
+		res.Findings = []analyze.Finding{{Tech: "wordpress", Category: "cms", Verdict: "verified", Version: "6.7.1", Evidence: []string{"generator meta", "rest link header"},
 			Components: []string{"plugin:woocommerce", "theme:astra"}}}
+	} else if a.rng.Float64() < 0.15 {
+		c := simCMS[a.rng.IntN(len(simCMS))]
+		res.Findings = []analyze.Finding{{Tech: "wordpress", Category: "cms", Verdict: "no_evidence", Evidence: []string{}},
+			{Tech: c[0], Category: "cms", Verdict: "verified", Version: c[1], Evidence: []string{"generator meta"}}}
 	}
 	return res
 }
+
+// simCMS is the load test's mix of non-WordPress CMS (slug, version).
+var simCMS = [][2]string{{"joomla", ""}, {"drupal", "10"}, {"shopify", ""}, {"ojs", "3.3.0.8"}, {"moodle", ""}, {"wix", ""}, {"ghost", "5.82"}, {"prestashop", ""}}
 
 func (a *simAgent) heartbeats(ctx context.Context) {
 	t := time.NewTicker(15 * time.Second)

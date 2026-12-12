@@ -14,7 +14,7 @@ Status: **fixed** = code and test exist; **mitigated** = partly handled, watch i
 | R2 | Agent dies holding leases | Blocks stuck | fixed: 120 s lease, renewed by heartbeat; expiry loop every 15 s; max 5 attempts | `TestLeaseExpiryAndStop`, `TestFailureAgentDiesControllerRestarts` |
 | R3 | Stale agent overwrites a re-leased block | Corrupted results | fixed: generation fencing → 409 | `TestCountersIdempotent`, e2e |
 | R4 | Counter rows contend at fleet scale | Slow ingest, lease expiries | mitigated: sorted batch upserts. Load test: ~45k results/s with 32 simulated agents on a 4-vCPU box (see §5). The counter row lock is the ceiling. | `emctl loadtest` |
-| R5 | Results table fills the disk (~600 B/host incl. domains, ~7 GB per 12 M-host campaign) | DB down | mitigated: `EM_RESULTS_RETENTION_DAYS` (default 30) prunes hourly; inventory and counters kept; disk alert at 80% | alert A5 |
+| R5 | Results table fills the disk (~600 B/host incl. domains, ~7 GB per 12 M-host campaign) | DB down | mitigated: `EM_RESULTS_RETENTION_DAYS` (default 30) prunes hourly; inventory, counters and the `assets` search index are kept (~800 B per live host, ~4 GB for 5 M live hosts, grows only with new hosts); disk alert at 80% | alert A5 |
 | R6 | Small droplet OOM (unbound caches) | Agent restarts | fixed: caches sized to ~10% of RAM | `TestUserDataIsValidBash` |
 | R7 | cloud-init fails (apt mirror, controller unreachable, checksum mismatch) | Droplet billed but idle | fixed: fleet flags `agent_stuck` after 10 min → "replace" | Fleet page |
 | R8 | DO API errors or limits (429, droplet limit, 401) | Autoscale spam, partial creates | fixed: exponential backoff 1→30 min, error shown in the fleet view; budget and limit checked before create | `TestAutoscaleBackoff`, e2e fleet |
@@ -142,3 +142,4 @@ Do a restore test once before launch and write down how long it took.
 | 2026-12-11 | `emctl loadtest` short run | controller + PostgreSQL 16 + load generator on one 4-vCPU box, 16 agents, 400k hosts | 19,995 results/s, upload p95 ≤ 743 ms, 0 errors, verify PASS |
 | 2026-12-11 | `emctl loadtest` 5 M | same box, 32 agents, 5 M hosts | 41,664 results/s avg, upload p95 ≈ 1 s, 0 errors, 0 409s, verify PASS; DB 3.7 GB |
 | 2026-12-12 | `emctl bench -hosts 30000`, before and after the CMS analyzer | 4 vCPU, 60% dead | 2,790 → 2,590 hosts/s (−7%); bytes read unchanged (WordPress early exit kept); synthetic pages have 1,500 assets each, real pages ~100 |
+| 2026-12-12 | `emctl loadtest -agents 16 -hosts 400000` with the `assets` index upsert | same 4-vCPU box | 19,997 results/s (before: 19,995), upload p95 621 ms, 0 errors, verify PASS; 180k assets, 140 MB |
