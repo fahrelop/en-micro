@@ -111,6 +111,7 @@ online.
 | Excel BOM glued to the first header/domain | `TestFailureImportEdgeCases` |
 | Fleet misconfiguration (no agent binary, no public URL, bad size) answered `500 internal error`, hiding the cause | `TestFailureDigitalOceanErrors` |
 | UI crashed on real data: `null` agent `net_mbps`/`ip` before the first heartbeat, numeric opt-out/audit ids, `null` result timing, `null` month-to-date cost, `null` dataset `s3_key` while importing | `web/lib/api/contract.live.test.ts` (CI integration) |
+| The public-IP filter accepted IPv6 transition ranges that embed IPv4 (6to4 `2002::/16`, Teredo, NAT64 local-use) and site-local `fec0::/10`: a redirect to `[2002:a9fe:a9fe::1]` got a response | `dnsx.TestPublicIP`, `fetch.TestRedirectToNonPublicIsBlocked` |
 | Invalid UTF-8 produced a punycode host that did not normalize to itself (export → re-import lost it) | `FuzzNormalize` corpus `testdata/fuzz/FuzzNormalize/81336eb74822fbd1` |
 
 Failure-injection tests live in `internal/api/failure_test.go` (scripted fake agent, harness

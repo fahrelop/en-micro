@@ -25,7 +25,23 @@ type Resolver interface {
 
 var denied = func() []*net.IPNet {
 	var out []*net.IPNet
-	for _, raw := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001:db8::/32", "64:ff9b::/96"} {
+	// Special-purpose ranges that IsGlobalUnicast/IsPrivate do not cover
+	// (IANA special-purpose registries). The IPv6 transition ranges embed an
+	// IPv4 address (possibly private or 169.254.169.254) and are never websites.
+	for _, raw := range []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
+		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+		"100::/64",       // discard-only
+		"2001::/32",      // Teredo
+		"2001:2::/48",    // benchmarking
+		"2001:10::/28",   // ORCHID
+		"2001:20::/28",   // ORCHIDv2
+		"2001:db8::/32",  // documentation
+		"2002::/16",      // 6to4
+		"64:ff9b::/96",   // NAT64 well-known
+		"64:ff9b:1::/48", // NAT64 local use
+		"fec0::/10",      // site-local (deprecated)
+	} {
 		_, n, _ := net.ParseCIDR(raw)
 		out = append(out, n)
 	}

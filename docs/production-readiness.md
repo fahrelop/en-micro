@@ -24,7 +24,7 @@ Status: **fixed** = code and test exist; **mitigated** = partly handled, watch i
 | R12 | Admin API exposed to the internet | Attack surface | mitigated: `EM_ADMIN_ALLOW_CIDRS`, or the Caddy `remote_ip` rule | `TestAdminAllowAndClientIP` |
 | R13 | Spoofed X-Forwarded-For | Bypassed IP limits | fixed: last hop only, and only with `EM_TRUST_PROXY=1` | same |
 | R14 | Abuse complaints from scanned networks | DO suspends the account | mitigated: identifiable UA + rDNS + info/opt-out page, per-IP limit 4, opt-out applied at lease time, droplet "replace" | launch checklist |
-| R15 | Scanning private or metadata IPs (SSRF via DNS) | Abuse / cloud metadata access | fixed: public-IP filter after resolution and on every redirect | dnsx/fetch tests |
+| R15 | Scanning private or metadata IPs (SSRF via DNS) | Abuse / cloud metadata access | fixed: public-IP filter after resolution and on every redirect; all IANA special-purpose ranges refused, including IPv6 transition ranges that embed IPv4 (6to4, Teredo, NAT64) | `dnsx.TestPublicIP`, `fetch.TestRedirectToNonPublicIsBlocked`, `pipeline.TestBlocksPrivateAddresses` |
 | R16 | Controller restart mid-campaign | Lost work | fixed: state is in PostgreSQL; leases expire and are re-leased; imports and exports marked failed and retried | launch chaos step |
 | R17 | S3 outage during import or export | Partial data | fixed: verified uploads (head + manifest read-back); status `failed`, retry | export/import tests |
 | R18 | Bandwidth overage | Cost | mitigated: uploads gzipped; Fleet page shows pool, used and projected (outbound only) | Fleet page vs DO dashboard |
