@@ -1,7 +1,7 @@
 # en-micro backend
 TEST_DB ?= host=/var/tmp/empg port=5433 user=em dbname=emtest
 
-.PHONY: build test test-db bench fuzz loadtest web web-test contract smoke dev-db dev
+.PHONY: build test test-db bench fuzz loadtest web web-test contract smoke dev-db dev site site-test site-contract site-smoke
 build:
 	CGO_ENABLED=0 go build -trimpath -o bin/controller ./cmd/controller
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/em-agent ./cmd/agent
@@ -43,6 +43,21 @@ contract:
 # Browser smoke test: BASE_URL, EM_ADMIN_USER, EM_ADMIN_PASSWORD.
 smoke:
 	cd web && npm run smoke
+
+# Public site (en-micro lens).
+site:
+	cd site && npm ci --no-audit --no-fund && EM_API_URL=$(EM_API_URL) npm run build
+
+site-test:
+	cd site && npm run typecheck && npm run lint && npm test
+
+# Public API <-> site schemas through a running site: EM_LIVE_URL (e.g. http://127.0.0.1:3001).
+site-contract:
+	cd site && npx vitest run lib/api/contract.live.test.ts
+
+# Browser smoke test of the public site: BASE_URL (creates one throwaway account).
+site-smoke:
+	cd site && npm run smoke
 
 # Local Postgres + MinIO for development.
 dev-db:

@@ -258,7 +258,7 @@ func (p *parser) term(t Term) (Node, error) {
 	}
 	f, ok := fields[t.Field]
 	if !ok {
-		return nil, errAt(t.Pos, "unknown field %q (see Fields)", t.Field)
+		return nil, errAt(t.Pos, "unknown field %q: see the field list in the docs", t.Field)
 	}
 	if t.Op == "==" && !f.exact {
 		t.Op = "="

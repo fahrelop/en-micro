@@ -45,6 +45,7 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 | `internal/query` | lens search language → parameterized SQL over `assets` (`FuzzQuery` proves values never reach the SQL text) |
 | `internal/api` | `/api/v1` admin API, `/agent/v1` agent protocol, `/metrics`, security middleware; `lens.go` = public `/api/lens/v1` (search, stats, host, accounts, API keys, plan limits) |
 | `web/` | admin UI: pages in `app/(admin)`, API client + zod schemas in `lib/api`, smoke test in `scripts/smoke.mjs` |
+| `site/` | public site **en-micro lens**: search, host, docs, accounts, scanner page; proxies only `/api/lens/*`; zod mirror of `docs/lens-api.md` in `lib/api/schemas.ts` |
 | `deploy/` | `install.sh` (one-command install/upgrade), systemd units, Caddyfile, backup script |
 
 ## How to test
@@ -57,9 +58,12 @@ make fuzz       # 60 s each: FuzzNormalize, FuzzAnalyzer, FuzzCMS, FuzzQuery (CI
 make web-test   # UI typecheck, lint, unit tests
 make contract   # UI zod schemas vs a running controller (EM_LIVE_URL, EM_LIVE_KEY)
 make smoke      # browser test of every page against a running UI + controller
+make site-test  # public site typecheck, lint, unit tests
+make site-contract  # site zod schemas vs a running site + controller (EM_LIVE_URL)
+make site-smoke     # browser test of the public site (BASE_URL)
 ```
-CI's `integration` job runs the real stack (controller, PostgreSQL, built UI) with the contract and
-browser tests. Any Go response change that breaks a UI schema fails there.
+CI's `integration` job runs the real stack (controller, PostgreSQL, built admin UI and public site)
+with both contract and browser tests. Any Go response change that breaks a UI schema fails there.
 `make test-db` reads `TEST_DB` (default: a local socket at `/var/tmp/empg:5433`, db `emtest`).
 In a fresh container, start PostgreSQL 16 first. Each test gets its own schema
 (`internal/store/storetest`), so packages can run in parallel.
@@ -122,6 +126,7 @@ online.
 | UI crashed on real data: `null` agent `net_mbps`/`ip` before the first heartbeat, numeric opt-out/audit ids, `null` result timing, `null` month-to-date cost, `null` dataset `s3_key` while importing | `web/lib/api/contract.live.test.ts` (CI integration) |
 | The public-IP filter accepted IPv6 transition ranges that embed IPv4 (6to4 `2002::/16`, Teredo, NAT64 local-use) and site-local `fec0::/10`: a redirect to `[2002:a9fe:a9fe::1]` got a response | `dnsx.TestPublicIP`, `fetch.TestRedirectToNonPublicIsBlocked` |
 | `host(ip)` in the asset column list made `ORDER BY host` ambiguous: every search failed | `api.TestLensEveryFieldRunsInPostgres` |
+| Query text drawn with font ligatures (`!=` as `≠`, `==` as one bar) misled users about what to type | `site/app/globals.css` disables ligatures in mono text |
 | Invalid UTF-8 produced a punycode host that did not normalize to itself (export → re-import lost it) | `FuzzNormalize` corpus `testdata/fuzz/FuzzNormalize/81336eb74822fbd1` |
 
 Failure-injection tests live in `internal/api/failure_test.go` (scripted fake agent, harness

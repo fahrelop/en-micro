@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
+
+body {
+  @apply bg-white text-ink-900 antialiased dark:bg-ink-950 dark:text-ink-100;
+}
+
+/* Faint grid behind the hero, our "lens" backdrop. */
+.lens-grid {
+  background-image:
+    linear-gradient(to right, rgb(104 117 139 / 0.10) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(104 117 139 / 0.10) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+
+/* Query syntax colors, shared by the query bar and code samples. */
+.q-field { @apply text-beam-700 dark:text-beam-300; }
+.q-unknownField { @apply text-red-600 underline decoration-wavy dark:text-red-400; }
+.q-op { @apply text-ink-500 dark:text-ink-400; }
+.q-string { @apply text-amber-700 dark:text-amber-300; }
+.q-logic { @apply font-semibold text-violet-700 dark:text-violet-300; }
+.q-paren { @apply text-ink-500; }
+.q-error { @apply text-red-600 underline decoration-wavy dark:text-red-400; }
+.q-space { }
+
+/* Query text must show the characters people type: no "!=" → "≠" ligatures. */
+.font-mono, code, pre, input { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
