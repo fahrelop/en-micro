@@ -21,6 +21,7 @@ bench:
 fuzz:
 	go test ./internal/dataset -run '^$$' -fuzz FuzzNormalize -fuzztime 60s
 	go test ./internal/analyze/wordpress -run '^$$' -fuzz FuzzAnalyzer -fuzztime 60s
+	go test ./internal/analyze/cms -run '^$$' -fuzz FuzzCMS -fuzztime 60s
 
 # Needs a running controller: EM_URL and EM_ADMIN_API_KEY.
 loadtest:

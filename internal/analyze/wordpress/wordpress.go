@@ -75,6 +75,10 @@ func newAnalyzer(ctx analyze.Context, opt Options) *analyzer {
 	return a
 }
 
+// Group and Positive make WordPress exclusive with the other CMS analyzers.
+func (a *analyzer) Group() string  { return "cms" }
+func (a *analyzer) Positive() bool { return a.verified() }
+
 func (a *analyzer) verified() bool {
 	return a.strong || (a.evidence[evWPContent] && a.evidence[evWPIncludes])
 }
@@ -191,7 +195,7 @@ func (a *analyzer) component(rest string) {
 }
 
 func (a *analyzer) Finish(s analyze.State) analyze.Finding {
-	f := analyze.Finding{Tech: Tech, Verdict: analyze.NoEvidence, Evidence: []string{}}
+	f := analyze.Finding{Tech: Tech, Category: "cms", Verdict: analyze.NoEvidence, Evidence: []string{}}
 	if !s.HTML && len(a.evidence) == 0 {
 		f.Verdict = analyze.Unknown
 		return f

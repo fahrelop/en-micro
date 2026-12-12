@@ -8,7 +8,7 @@ Controller (Go) ── PostgreSQL ── S3
    │  campaigns split into blocks of 2,000 hosts; agents lease blocks (120 s, renewed by heartbeat)
    ▼
 Agents on 5–8 DigitalOcean droplets
-   lease → DNS stage → HTTP stage → WordPress analyzer → batched upload (500 results)
+   lease → DNS stage → HTTP stage → WordPress + CMS analyzers → batched upload (500 results)
    ▼
 results + per-campaign counters + wp_inventory (one row per canonical host)
    ▼
@@ -32,6 +32,10 @@ Export: verified hosts → internet-map/datasets/<sha>/wordpress-all-time.txt.gz
   IP. At most N (default 4) concurrent requests per IP; a worker that hits a busy IP parks the
   host in a small backlog and takes other work instead of blocking.
 - Kernel tuning (ports, TIME_WAIT reuse, conntrack, file descriptors) in cloud-init.
+- **One CMS per site**: WordPress and the generic CMS analyzer (`internal/analyze/cms`, 26
+  CMS/site builders from our own fingerprint table) form an exclusive group. When one verifies,
+  the other stops, so adding CMS detection did not remove the WordPress early exit. Asset URLs are
+  pre-filtered with a two-byte marker table, so a page with no CMS costs ~0.1 µs per asset.
 - Plugin/theme collection (reads whole pages) runs in a separate pipeline only for
   campaigns that ask for it, so the fast path stays fast.
 

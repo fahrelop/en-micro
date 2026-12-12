@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/fahrelop/en-micro/internal/analyze"
+	"github.com/fahrelop/en-micro/internal/analyze/cms"
 	"github.com/fahrelop/en-micro/internal/analyze/wordpress"
 	"github.com/fahrelop/en-micro/internal/dataset"
 	"github.com/fahrelop/en-micro/internal/dnsx"
@@ -107,7 +108,7 @@ func scan(ctx context.Context, args []string) error {
 	}
 	resolver := dnsx.New(dnsx.Config{Concurrency: o.dnsWorkers * 2})
 	f := fetch.New(fetch.Config{Resolver: resolver, Timeout: o.timeout, UserAgent: o.userAgent,
-		Analyzers: []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components})}})
+		Analyzers: []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components}), cms.New()}})
 	p := pipeline.New(pipeline.Config{DNSWorkers: o.dnsWorkers, HTTPWorkers: o.httpWorkers, PerIPLimit: o.perIP, Resolver: resolver, Fetcher: f})
 
 	hosts := make(chan pipeline.Item, 4096)
@@ -222,7 +223,7 @@ func bench(ctx context.Context, args []string) error {
 	}
 	f := fetch.New(fetch.Config{Resolver: static, AllowPrivate: true, Timeout: o.timeout,
 		DialOverride: func(_, _ string) string { return "127.0.0.1:" + port },
-		Analyzers:    []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components})}})
+		Analyzers:    []analyze.Factory{wordpress.New(wordpress.Options{Components: o.components}), cms.New()}})
 	p := pipeline.New(pipeline.Config{DNSWorkers: o.dnsWorkers, HTTPWorkers: o.httpWorkers, PerIPLimit: o.perIP, Resolver: static, Fetcher: f})
 	hosts := make(chan pipeline.Item, 4096)
 	go func() {
@@ -238,10 +239,15 @@ func bench(ctx context.Context, args []string) error {
 	results := make(chan pipeline.Output, 4096)
 	start := time.Now()
 	go p.Run(ctx, hosts, results)
-	var verified, early int
+	var verified, otherCMS, early int
 	for r := range results {
 		if len(r.Findings) > 0 && r.Findings[0].Verdict == analyze.Verified {
 			verified++
+		}
+		for _, f := range r.Findings[min(1, len(r.Findings)):] {
+			if f.Category == cms.Category && f.Verdict == analyze.Verified {
+				otherCMS++
+			}
 		}
 		if r.EarlyExit {
 			early++
@@ -249,6 +255,6 @@ func bench(ctx context.Context, args []string) error {
 	}
 	elapsed := time.Since(start)
 	report(os.Stdout, p, elapsed)
-	fmt.Printf("wordpress verified=%d early_exit=%d cpus=%d goroutine_peak_hint=%d\n", verified, early, runtime.NumCPU(), o.dnsWorkers+o.httpWorkers)
+	fmt.Printf("wordpress verified=%d other_cms verified=%d early_exit=%d cpus=%d goroutine_peak_hint=%d\n", verified, otherCMS, early, runtime.NumCPU(), o.dnsWorkers+o.httpWorkers)
 	return nil
 }

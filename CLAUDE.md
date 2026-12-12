@@ -19,7 +19,7 @@ dataset file/S3/URL ──► dataset.Importer ──► normalized .txt.gz in S
 campaign create ──► store.CreateCampaign ──► blocks of 2,000 hosts
 agent ──lease──► store.LeaseBlocks (opt-out filtered) ──► agent pipeline:
       dnsx (cached, single-flight) ► fetch (1 GET, HTTPS→HTTP, ≤3 redirects, TLS unverified)
-      ► analyze.Run (+ wordpress analyzer, early exit) ──results (gzip)──► store.SubmitResults
+      ► analyze.Run (+ wordpress and cms analyzers, early exit) ──results (gzip)──► store.SubmitResults
 store.SubmitResults ──► results, wp_inventory, counters (campaign_outcomes, campaign_minutes)
 export.Exporter ──► wordpress-all-time.txt.gz + JSONL details in S3, verified by read-back
 fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged en-micro-agent)
@@ -30,7 +30,7 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 | `cmd/controller` | HTTP server and background loops (lease expiry 15 s, autoscale 1 min, retention 1 h) |
 | `cmd/agent` | agent binary (env `EM_CONTROLLER_URL`, `EM_AGENT_TOKEN`) |
 | `cmd/emctl` | operator CLI: `scan`, `bench`, `preflight`, `verify-campaign`, `loadtest`, `backup-upload` |
-| `internal/analyze` (+`/wordpress`) | streaming HTML analyzers; WordPress verdicts verified/probable/no_evidence/unknown |
+| `internal/analyze` (+`/wordpress`, `/cms`) | streaming HTML analyzers; verdicts verified/probable/no_evidence/unknown. `cms` = our own fingerprint table (`rules.go`) for 26 other CMS/site builders; WordPress and cms are one exclusive group (a site runs one CMS), so a verified site still stops reading at `<body>` |
 | `internal/fetch` | one bounded HTTP fetch per host; outcome classes; TLS facts |
 | `internal/dnsx` | resolver with cache, single-flight, public-IP filter |
 | `internal/pipeline` | DNS stage → HTTP stage, per-IP limiter |
@@ -50,7 +50,7 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 make test       # vet + unit tests with -race (no database needed; DB tests skip)
 make test-db    # everything, including store and the end-to-end API test (needs PostgreSQL)
 make bench      # local synthetic scan benchmark (no internet traffic)
-make fuzz       # 60 s each: FuzzNormalize, FuzzAnalyzer (CI runs them too)
+make fuzz       # 60 s each: FuzzNormalize, FuzzAnalyzer, FuzzCMS (CI runs them too)
 make web-test   # UI typecheck, lint, unit tests
 make contract   # UI zod schemas vs a running controller (EM_LIVE_URL, EM_LIVE_KEY)
 make smoke      # browser test of every page against a running UI + controller
@@ -118,6 +118,10 @@ Failure-injection tests live in `internal/api/failure_test.go` (scripted fake ag
 with controller restart, S3 fault injection, fake DO). Add new incident reproductions there.
 
 ## Working rules
+
+- **CMS fingerprints are our own** (`internal/analyze/cms/rules.go`). Don't copy third-party rule
+  sets. Every rule needs a verifying case in `cms_test.go` (`TestEveryRuleIsTested` enforces it),
+  and a weak signal needs a look-alike case that must not verify.
 
 - **Every production bug gets a failing test first**, then the fix, then a row in the table
   above and in `docs/production-readiness.md`.

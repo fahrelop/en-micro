@@ -141,3 +141,4 @@ Do a restore test once before launch and write down how long it took.
 | 2026-12-11 | `emctl bench` (agent pipeline, local fake TLS sites) | 4 vCPU, 30k hosts, 60% dead | ~2,000 hosts/s per 4 vCPU |
 | 2026-12-11 | `emctl loadtest` short run | controller + PostgreSQL 16 + load generator on one 4-vCPU box, 16 agents, 400k hosts | 19,995 results/s, upload p95 ≤ 743 ms, 0 errors, verify PASS |
 | 2026-12-11 | `emctl loadtest` 5 M | same box, 32 agents, 5 M hosts | 41,664 results/s avg, upload p95 ≈ 1 s, 0 errors, 0 409s, verify PASS; DB 3.7 GB |
+| 2026-12-12 | `emctl bench -hosts 30000`, before and after the CMS analyzer | 4 vCPU, 60% dead | 2,790 → 2,590 hosts/s (−7%); bytes read unchanged (WordPress early exit kept); synthetic pages have 1,500 assets each, real pages ~100 |

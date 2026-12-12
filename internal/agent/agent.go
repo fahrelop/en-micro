@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/fahrelop/en-micro/internal/analyze"
+	"github.com/fahrelop/en-micro/internal/analyze/cms"
 	"github.com/fahrelop/en-micro/internal/analyze/wordpress"
 	"github.com/fahrelop/en-micro/internal/api"
 	"github.com/fahrelop/en-micro/internal/dnsx"
@@ -192,7 +193,7 @@ func (a *Agent) newPipeline(components bool) *pipeline.Pipeline {
 		Resolver: resolver, UserAgent: a.remote.UserAgent,
 		Timeout:   time.Duration(a.remote.TimeoutMS) * time.Millisecond,
 		MaxBytes:  int64(a.remote.MaxBodyKB) << 10,
-		Analyzers: []analyze.Factory{wordpress.New(wordpress.Options{Components: components})},
+		Analyzers: []analyze.Factory{wordpress.New(wordpress.Options{Components: components}), cms.New()},
 	}
 	if a.cfg.FetchOptions != nil {
 		a.cfg.FetchOptions(&fc)

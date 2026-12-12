@@ -57,7 +57,9 @@ func (t *Tag) Get(key string) []byte {
 
 // Finding is the outcome of one analyzer.
 type Finding struct {
-	Tech     string   `json:"tech"`
+	Tech string `json:"tech"`
+	// Category groups technologies, e.g. "cms". Empty for older agents.
+	Category string   `json:"category,omitempty"`
 	Verdict  string   `json:"verdict"`
 	Version  string   `json:"version,omitempty"`
 	Evidence []string `json:"evidence"`
@@ -75,6 +77,15 @@ type Analyzer interface {
 	// Observe receives wanted tags. Returning true means the analyzer is done.
 	Observe(t *Tag) (done bool)
 	Finish(State) Finding
+}
+
+// Exclusive is implemented by analyzers of technologies that rule each other
+// out: a site runs one CMS. Once one analyzer of a group is done with a
+// positive result, Run stops feeding the others of that group, so a verified
+// WordPress site still stops reading at <body>.
+type Exclusive interface {
+	Group() string
+	Positive() bool
 }
 
 // Factory creates fresh per-response analyzer state.
@@ -116,11 +127,29 @@ func Run(header http.Header, body io.Reader, ctx Context, limit int64, factories
 	analyzers := make([]Analyzer, len(factories))
 	done := make([]bool, len(factories))
 	pending := len(factories)
+	markDone := func(i int) {
+		done[i] = true
+		pending--
+		ex, ok := analyzers[i].(Exclusive)
+		if !ok || !ex.Positive() {
+			return
+		}
+		for j, b := range analyzers {
+			if j == i || done[j] || b == nil {
+				continue
+			}
+			if other, ok := b.(Exclusive); ok && other.Group() == ex.Group() {
+				done[j] = true
+				pending--
+			}
+		}
+	}
 	for i, f := range factories {
 		analyzers[i] = f(ctx)
-		if analyzers[i].Headers(header) {
-			done[i] = true
-			pending--
+	}
+	for i, a := range analyzers {
+		if !done[i] && a.Headers(header) {
+			markDone(i)
 		}
 	}
 	reader := &countingReader{r: io.LimitReader(body, limit+1)}
@@ -183,8 +212,7 @@ func Run(header http.Header, body io.Reader, ctx Context, limit int64, factories
 					continue
 				}
 				if a.Observe(&tag) {
-					done[i] = true
-					pending--
+					markDone(i)
 				}
 			}
 			if pending == 0 {
