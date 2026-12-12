@@ -28,6 +28,7 @@ jobs:
       - run: go test ./internal/dataset -run '^$' -fuzz FuzzNormalize -fuzztime 60s
       - run: go test ./internal/analyze/wordpress -run '^$' -fuzz FuzzAnalyzer -fuzztime 60s
       - run: go test ./internal/analyze/cms -run '^$' -fuzz FuzzCMS -fuzztime 60s
+      - run: go test ./internal/query -run '^$' -fuzz FuzzQuery -fuzztime 60s
   web:
     runs-on: ubuntu-latest
     defaults: {run: {working-directory: web}}

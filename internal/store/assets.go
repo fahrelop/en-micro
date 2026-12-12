@@ -34,7 +34,7 @@ type Asset struct {
 }
 
 // AssetColumns are selected, in this order, by every asset query (scanAsset).
-const AssetColumns = `host, host(ip), status, final_url, server, powered_by, content_type, tls, cms, cms_verdict, techs, tech_versions, components, first_seen, last_seen`
+const AssetColumns = `host, host(ip) AS ip_text, status, final_url, server, powered_by, content_type, tls, cms, cms_verdict, techs, tech_versions, components, first_seen, last_seen`
 
 // ScanAsset reads one row selected with AssetColumns.
 func ScanAsset(row pgx.Row) (Asset, error) {

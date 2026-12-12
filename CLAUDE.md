@@ -3,7 +3,9 @@
 en-micro is the backend of **Internet Map**, a Shodan/FOFA-style search engine for internet
 assets. Phase 1 fingerprints websites at L7, WordPress first. A Go controller (PostgreSQL +
 S3) hands domain blocks to a fleet of Go agents running on DigitalOcean droplets. The admin UI
-(Next.js in `web/`) talks only to the real controller: there is no mock. Next.js proxies
+(Next.js in `web/`, admin only) talks only to the real controller: there is no mock. The public
+product is **en-micro lens** (en-micro.online): a FOFA-style search over the `assets` index, served by
+`/api/lens/v1` (contract `docs/lens-api.md`) and the public site in `site/`. Next.js proxies
 `/api/*` to `EM_API_URL`; in production Caddy routes `/api/*`, `/agent/*` and `/metrics` straight
 to the controller on the same domain. The UI contract is `docs/api.md`, mirrored by the zod
 schemas in `web/lib/api/schemas.ts`.
@@ -40,7 +42,8 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 | `internal/export` | WordPress snapshot export to S3 |
 | `internal/store` | PostgreSQL: migrations, datasets, campaigns, leasing, results, settings, auth, agents |
 | `internal/fleet` (+`/do`) | DigitalOcean client, cloud-init, fleet manager (budget, autoscale) |
-| `internal/api` | `/api/v1` admin API, `/agent/v1` agent protocol, `/metrics`, security middleware |
+| `internal/query` | lens search language → parameterized SQL over `assets` (`FuzzQuery` proves values never reach the SQL text) |
+| `internal/api` | `/api/v1` admin API, `/agent/v1` agent protocol, `/metrics`, security middleware; `lens.go` = public `/api/lens/v1` (search, stats, host, accounts, API keys, plan limits) |
 | `web/` | admin UI: pages in `app/(admin)`, API client + zod schemas in `lib/api`, smoke test in `scripts/smoke.mjs` |
 | `deploy/` | `install.sh` (one-command install/upgrade), systemd units, Caddyfile, backup script |
 
@@ -50,7 +53,7 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 make test       # vet + unit tests with -race (no database needed; DB tests skip)
 make test-db    # everything, including store and the end-to-end API test (needs PostgreSQL)
 make bench      # local synthetic scan benchmark (no internet traffic)
-make fuzz       # 60 s each: FuzzNormalize, FuzzAnalyzer, FuzzCMS (CI runs them too)
+make fuzz       # 60 s each: FuzzNormalize, FuzzAnalyzer, FuzzCMS, FuzzQuery (CI runs them too)
 make web-test   # UI typecheck, lint, unit tests
 make contract   # UI zod schemas vs a running controller (EM_LIVE_URL, EM_LIVE_KEY)
 make smoke      # browser test of every page against a running UI + controller
@@ -94,6 +97,11 @@ online.
     applied migration. Migrations run under an advisory lock at startup.
 11. **S3 layout is shared with the older Internet Map deployment**: `internet-map/datasets/<sha256>/<name>`
     plus `.manifest.json` (`internet-map-dataset-v1`). Uploads are verified by read-back.
+12. **Public and admin never mix.** Lens accounts, sessions (`lens_session`) and keys (`eml_…`) live
+    in `lens_*` tables and only work on `/api/lens/v1`; admin sessions and the admin key mean nothing
+    there. A lens route never calls admin code paths that change state.
+13. **Search SQL is built only by `internal/query`**, from fixed fragments with every value as a bind
+    parameter, under a 5 s `statement_timeout` (`store.searchTx`). Never format user input into SQL.
 
 ## Pitfalls already hit (each has a regression test)
 
@@ -113,6 +121,7 @@ online.
 | Fleet misconfiguration (no agent binary, no public URL, bad size) answered `500 internal error`, hiding the cause | `TestFailureDigitalOceanErrors` |
 | UI crashed on real data: `null` agent `net_mbps`/`ip` before the first heartbeat, numeric opt-out/audit ids, `null` result timing, `null` month-to-date cost, `null` dataset `s3_key` while importing | `web/lib/api/contract.live.test.ts` (CI integration) |
 | The public-IP filter accepted IPv6 transition ranges that embed IPv4 (6to4 `2002::/16`, Teredo, NAT64 local-use) and site-local `fec0::/10`: a redirect to `[2002:a9fe:a9fe::1]` got a response | `dnsx.TestPublicIP`, `fetch.TestRedirectToNonPublicIsBlocked` |
+| `host(ip)` in the asset column list made `ORDER BY host` ambiguous: every search failed | `api.TestLensEveryFieldRunsInPostgres` |
 | Invalid UTF-8 produced a punycode host that did not normalize to itself (export → re-import lost it) | `FuzzNormalize` corpus `testdata/fuzz/FuzzNormalize/81336eb74822fbd1` |
 
 Failure-injection tests live in `internal/api/failure_test.go` (scripted fake agent, harness

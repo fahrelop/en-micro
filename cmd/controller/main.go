@@ -104,6 +104,22 @@ func run(log *slog.Logger) error {
 	}()
 	go fl.Autoscale(ctx, time.Minute)
 
+	// Public accounts: expired sessions and old usage rows.
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := st.PruneLens(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("prune lens sessions", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+
 	// Results retention: raw per-host results are the bulk of the database
 	// (~12 M rows per full campaign). Counters and wp_inventory are kept.
 	if days, _ := strconv.Atoi(env("EM_RESULTS_RETENTION_DAYS", "30")); days > 0 {

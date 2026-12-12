@@ -36,6 +36,9 @@ Status: **fixed** = code and test exist; **mitigated** = partly handled, watch i
 | R24 | Load test was run on one box (controller, DB and load generator share 4 vCPUs) | Real ceiling unknown | open: re-run on the production VM during the rehearsal | launch test |
 | R26 | Operator-fixable errors shown as "internal error" | Slow incident response | fixed: fleet errors wrapped (`ErrInvalid` 400 / `ErrSetup` 409), DO errors 502 with DO's message | `TestFailureDigitalOceanErrors` |
 | R27 | Dataset format quirks (`;` CSV, BOM, CRLF, gzip) | Silent empty imports | fixed; empty or all-invalid files fail with "no valid domains found" | `TestFailureImportEdgeCases` |
+| R28 | Public search abused (scraping, expensive queries) | DB CPU, data resold | mitigated: anonymous 10 results and 30 requests/hour per IP; free accounts 1,000 results/day; totals capped at 10,000; 5 s statement timeout → 422; facets over the first 10,000 matches | `api.TestLensSearchAnonymous`, `TestLensAccounts` |
+| R29 | SQL injection through the query language | Data loss or leak | fixed: `internal/query` emits fixed fragments + bind parameters only; read-only transaction | `query.FuzzQuery`, `api.TestLensEveryFieldRunsInPostgres` |
+| R30 | Public account takeover / admin reach | Abuse under someone's account | mitigated: bcrypt, 5 failed logins/min per IP and email, hashed sessions and keys, separate tables and cookie from admin; no email reset yet (operator: `emctl lens-user reset-password`) | `api.TestLensAccounts` |
 | R25 | Single controller VM | Downtime stops scanning (agents retry) | accepted for MVP; agents back off and resume | — |
 
 ## 2. Metrics (`GET /metrics`, Prometheus text, admin auth)

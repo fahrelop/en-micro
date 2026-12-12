@@ -36,7 +36,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: emctl scan|bench|preflight|verify-campaign|loadtest|backup-upload [flags]")
+		fmt.Fprintln(os.Stderr, "usage: emctl scan|bench|preflight|verify-campaign|loadtest|backup-upload|lens-user [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -55,6 +55,8 @@ func main() {
 		err = loadtest(ctx, os.Args[2:])
 	case "backup-upload":
 		err = backupUpload(ctx, os.Args[2:])
+	case "lens-user":
+		err = lensUser(ctx, os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

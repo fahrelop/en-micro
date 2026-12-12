@@ -47,6 +47,7 @@ type Server struct {
 	statsMu      sync.Mutex
 	statsAt      time.Time
 	statsVal     store.Stats
+	lensSt       lensState
 	Log          *slog.Logger
 	// BG is the context for background jobs (imports, exports).
 	BG context.Context
@@ -70,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	agent := func(pattern string, h agentHandler) { mux.Handle(pattern, s.requireAgent(h)) }
 
 	mux.HandleFunc("GET /api/v1/health", s.health)
+	s.lensRoutes(mux) // public search API: no admin auth, no admin CIDR rule
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	admin("POST /api/v1/auth/logout", s.logout)
 	admin("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
