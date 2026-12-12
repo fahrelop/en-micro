@@ -3,8 +3,8 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "Internet Map · Admin",
-  description: "Operator console for the Internet Map scanner",
+  title: "en-micro Lens · Admin",
+  description: "Operator console for the en-micro Lens scanner",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

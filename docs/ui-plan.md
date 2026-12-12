@@ -1,4 +1,4 @@
-# Internet Map admin UI: plan
+# en-micro Lens admin UI: plan
 
 The admin UI is the operator console for the scanner. It consumes the Admin API v1 contract in
 [`docs/api.md`](api.md) and lives in [`web/`](../web). Until the Go controller (`cmd/controller`)

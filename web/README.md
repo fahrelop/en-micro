@@ -1,4 +1,4 @@
-# Internet Map admin UI
+# en-micro Lens admin UI
 
 This is the operator console for the scanner: a Next.js app that consumes the Admin API contract in
 [`../docs/api.md`](../docs/api.md). The design and the API it expects are described in [`../docs/ui-plan.md`](../docs/ui-plan.md).

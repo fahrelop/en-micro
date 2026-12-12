@@ -1,4 +1,4 @@
-# Internet Map: how we will promote it (draft)
+# en-micro Lens: how we will promote it (draft)
 
 Draft, 2026-12-12. It builds on the market report in `reports/Internet asset search market.md` and the notes in
 `research_notes/Internet asset search market/`. It doesn't repeat them: read the report for market size,
@@ -6,7 +6,7 @@ competitors and pricing. Figures marked **[assumption]** are planning inputs, no
 
 ## The short version
 
-Promote the **data before the product**. Today Internet Map has a working scanner, a WordPress inventory and an
+Promote the **data before the product**. Today en-micro Lens has a working scanner, a WordPress inventory and an
 admin console, but no public search page. The fastest credible way to get attention is therefore to publish what
 the scanner finds (WordPress adoption and outdated-version exposure in Indonesia and Southeast Asia), collect a
 waitlist with it, and open the search engine to that waitlist. After that, follow the sequence every successful
@@ -142,7 +142,7 @@ main cost is time: one person for about half their week on content, community an
 
 | Need | Status |
 |---|---|
-| Name, domain, logo | Not decided |
+| Name, domain, logo | Name decided: **en-micro Lens** on `en-micro.online` (audience: global). Logo not done |
 | Public landing page and waitlist | Not built |
 | Scanner information and opt-out page (the URL the controller puts in the User-Agent) | Not built; the opt-out list exists in the admin UI |
 | A first campaign over Indonesian domains and an aggregate export for the report | The scanner and WordPress export exist; the report queries don't |
@@ -152,7 +152,7 @@ main cost is time: one person for about half their week on content, community an
 
 ## Open questions for you
 
-1. What is the product's public name and domain?
+1. ~~Name and domain~~: decided, en-micro Lens on `en-micro.online`.
 2. Launch target: is roughly 8 weeks from now realistic for a public search page?
 3. Is the first report allowed to be Indonesia-only, or do you want SEA from the start?
 4. Who signs off on the legal review?

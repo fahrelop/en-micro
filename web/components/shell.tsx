@@ -12,10 +12,12 @@ export function Logo() {
   return (
     <span className="inline-flex items-center gap-2 font-semibold text-slate-900">
       <svg viewBox="0 0 24 24" className="h-6 w-6 text-indigo-600" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="M15.5 15.5 21 21M7.5 10.5h6M10.5 7.5c1.2 1 1.8 2 1.8 3s-.6 2-1.8 3" />
       </svg>
-      Internet Map
+      <span>
+        <span className="font-normal text-slate-500">en-micro</span> Lens
+      </span>
     </span>
   );
 }
