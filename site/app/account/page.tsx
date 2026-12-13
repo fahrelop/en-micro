@@ -41,6 +41,11 @@ export default function Account() {
         <div>
           <h1 className="text-2xl font-semibold">Account</h1>
           <p className="text-sm text-ink-500">{d.user.email} · {d.plan.plan} plan · since {date(d.user.created_at)}</p>
+          {d.login_methods && d.login_methods.length > 0 && (
+            <p className="text-xs text-ink-500">
+              Signs in with {d.login_methods.map((m) => ({ password: "password", google: "Google", github: "GitHub" })[m] ?? m).join(" and ")}
+            </p>
+          )}
         </div>
         <Button className="ml-auto" variant="ghost" busy={out.isPending} onClick={() => out.mutate()}>
           Log out

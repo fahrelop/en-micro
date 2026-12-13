@@ -16,6 +16,11 @@ async function call<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {
 }
 
 live("lens API contract", () => {
+  it("providers", async () => {
+    const { data } = await call("/auth/providers", S.Providers);
+    for (const p of data.providers) expect(["google", "github"]).toContain(p);
+  });
+
   it("overview, fields", async () => {
     const { data: o } = await call("/overview", S.Overview);
     expect(o.overview.assets).toBeGreaterThan(0);
@@ -49,6 +54,7 @@ live("lens API contract", () => {
     const cookie = res.headers.get("set-cookie")!.split(";")[0];
     const { data: me } = await call("/auth/me", S.Me, { headers: { cookie } });
     expect(me.user?.email).toBe(email);
+    expect(me.login_methods).toEqual(["password"]);
     const { data: k } = await call("/auth/apikey", S.NewKey, { method: "POST", headers: { ...json, cookie }, body: "{}" }, 201);
     const { data: r } = await call(`/search?size=5&q=${encodeURIComponent('app="wordpress"')}`, S.SearchResult, { headers: { authorization: `Bearer ${k.api_key}` } });
     expect(r.plan.plan).toBe("free");

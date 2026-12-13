@@ -182,6 +182,14 @@ func preflight(ctx context.Context, args []string) error {
 				p.warn("lens: Settings → Abuse email set", settings.AbuseEmail != "", "site owners need a contact")
 			}
 		}
+		for _, prov := range []string{"GOOGLE", "GITHUB"} {
+			id, sec := os.Getenv("EM_"+prov+"_CLIENT_ID"), os.Getenv("EM_"+prov+"_CLIENT_SECRET")
+			if (id == "") != (sec == "") {
+				p.check("lens: EM_"+prov+"_CLIENT_ID and _SECRET both set", false, "set both or neither")
+			}
+			p.warn("lens: sign-in with "+strings.ToLower(prov)+" enabled", id != "" && sec != "",
+				"callback to register: "+lens+"/api/lens/v1/auth/"+strings.ToLower(prov)+"/callback")
+		}
 	}
 
 	// --- DigitalOcean ---

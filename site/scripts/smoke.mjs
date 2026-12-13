@@ -84,9 +84,16 @@ await step("docs and scanner", async () => {
   await page.getByRole("cell", { name: "wp.plugin", exact: true }).waitFor();
   await page.goto(`${BASE}/scanner`);
   await page.getByRole("heading", { name: "Opt out" }).waitFor();
+  await page.goto(`${BASE}/privacy`);
+  await page.getByRole("heading", { name: "Privacy policy" }).waitFor();
+  await page.goto(`${BASE}/terms`);
+  await page.getByRole("heading", { name: "Terms of use" }).waitFor();
 });
 
 await step("sign up, API key, log out", async () => {
+  // Sign-in error codes from the Google/GitHub callback are explained.
+  await page.goto(`${BASE}/login?error=state`);
+  await page.getByRole("alert").getByText(/expired or was opened in another browser/).waitFor();
   await page.goto(`${BASE}/signup`);
   await page.getByLabel("Email").fill(`smoke-${Date.now()}@example.org`);
   await page.getByLabel("Password").fill("smoke-password-1");
@@ -119,7 +126,7 @@ await step("phone layout", async () => {
   const wideFonts =
     '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; } .font-mono, .font-mono *, code, pre, input { font-family: "DejaVu Sans Mono", "Courier New", monospace !important; }';
   const search = `/search?q=${encodeURIComponent('app="joomla"')}`;
-  for (const path of ["/", search, "/docs", "/scanner", "/signup"]) {
+  for (const path of ["/", search, "/docs", "/scanner", "/signup", "/privacy"]) {
     await page.goto(`${BASE}${path}`);
     if (path === search) await page.locator("article").first().waitFor();
     await page.addStyleTag({ content: wideFonts });

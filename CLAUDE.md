@@ -43,7 +43,7 @@ fleet.Manager ──► DigitalOcean API (create/delete/act on droplets tagged e
 | `internal/store` | PostgreSQL: migrations, datasets, campaigns, leasing, results, settings, auth, agents |
 | `internal/fleet` (+`/do`) | DigitalOcean client, cloud-init, fleet manager (budget, autoscale) |
 | `internal/query` | lens search language → parameterized SQL over `assets` (`FuzzQuery` proves values never reach the SQL text) |
-| `internal/api` | `/api/v1` admin API, `/agent/v1` agent protocol, `/metrics`, security middleware; `lens.go` = public `/api/lens/v1` (search, stats, host, accounts, API keys, plan limits) |
+| `internal/api` | `/api/v1` admin API, `/agent/v1` agent protocol, `/metrics`, security middleware; `lens.go` = public `/api/lens/v1` (search, stats, host, accounts, API keys, plan limits); `oauth.go` = Google (OIDC) and GitHub sign-in |
 | `web/` | admin UI: pages in `app/(admin)`, API client + zod schemas in `lib/api`, smoke test in `scripts/smoke.mjs` |
 | `site/` | public site **en-micro lens**: search, host, docs, accounts, scanner page; proxies only `/api/lens/*`; zod mirror of `docs/lens-api.md` in `lib/api/schemas.ts` |
 | `deploy/` | `install.sh` (one-command install/upgrade), systemd units, Caddyfile, backup script |
@@ -101,9 +101,11 @@ online.
     applied migration. Migrations run under an advisory lock at startup.
 11. **S3 layout is shared with the older Internet Map deployment**: `internet-map/datasets/<sha256>/<name>`
     plus `.manifest.json` (`internet-map-dataset-v1`). Uploads are verified by read-back.
-12. **Public and admin never mix.** Lens accounts, sessions (`lens_session`) and keys (`eml_…`) live
-    in `lens_*` tables and only work on `/api/lens/v1`; admin sessions and the admin key mean nothing
-    there. A lens route never calls admin code paths that change state.
+12. **Public and admin never mix.** Lens accounts, sessions (`lens_session`), keys (`eml_…`) and
+    Google/GitHub identities live in `lens_*` tables and only work on `/api/lens/v1`; admin sessions
+    and the admin key mean nothing there. A lens route never calls admin code paths that change state.
+    Linking a provider identity to a password account whose email was never verified must first remove
+    that account's password, sessions and API key (`store.LensOAuthLogin`).
 13. **Search SQL is built only by `internal/query`**, from fixed fragments with every value as a bind
     parameter, under a 5 s `statement_timeout` (`store.searchTx`). Never format user input into SQL.
 

@@ -70,10 +70,23 @@ parentheses, 256 characters per value.
 | POST | `/auth/signup` | `{"email","password"}` (password 10–128) | `201 {"user"}` + session cookie |
 | POST | `/auth/login` | `{"email","password"}` | `{"user"}` + session cookie; 5 failures/min per IP and per email → 429 |
 | POST | `/auth/logout` | | `204` |
-| GET | `/auth/me` | | `{"user":user|null,"plan":plan,"api_key":{"prefix","created_at","last_used_at"}|null,"usage":{"queries","results"}}` |
+| GET | `/auth/me` | | `{"user":user|null,"plan":plan,"api_key":{"prefix","created_at","last_used_at"}|null,"usage":{"queries","results"},"login_methods":["password"|"google"|"github"]}` |
+| GET | `/auth/providers` | | `{"providers":["google","github"]}`: only those configured on the server |
+| GET | `/auth/{provider}/start` | `?next=/path` (same-site path; anything else → `/account`) | `302` to Google or GitHub; sets cookie `lens_oauth` (10 min, path `/api/lens/v1/auth/`) |
+| GET | `/auth/{provider}/callback` | from the provider: `?code&state` | `303` to `next` with the session cookie, or `303 /login?error=<code>`: `cancelled`, `state`, `provider`, `email` (no verified email), `disabled`, `limit` (sign-up limit), `server` |
 | POST | `/auth/apikey` | browser session only | `201 {"api_key":"eml_…","note"}`: shown once; replaces the old key |
 
-State-changing calls must be same-site JSON (the admin CSRF rule). Sign-ups: 5 per IP per hour.
+State-changing calls must be same-site JSON (the admin CSRF rule). Sign-ups: 5 per IP per hour,
+whether by password or by Google/GitHub (existing accounts can always sign in).
+
+**Google and GitHub sign-in.** Google is OpenID Connect: the ID token's RS256 signature is checked
+against Google's published keys, plus issuer, audience, expiry, nonce and `email_verified`; we ask
+only for `openid email`. GitHub uses its primary verified email (never a `noreply` address). Every
+attempt carries a one-time `state` bound to the browser's `lens_oauth` cookie and a PKCE verifier.
+An identity signs in to the account it is linked to; otherwise it links to the account with the
+same email; otherwise a new account is made. Linking to a password account whose email was never
+verified removes its password, sessions and API key first, so whoever registered that address
+before its owner loses access.
 
 ```
 asset = {"host","ip","status","final_url","server","powered_by","content_type",

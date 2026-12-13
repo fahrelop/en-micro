@@ -10,6 +10,8 @@ export function Footer() {
         </span>
         <Link href="/docs" className="hover:text-ink-900 dark:hover:text-ink-100">Query syntax &amp; API</Link>
         <Link href="/scanner" className="hover:text-ink-900 dark:hover:text-ink-100">About our scanner &amp; opt-out</Link>
+        <Link href="/privacy" className="hover:text-ink-900 dark:hover:text-ink-100">Privacy</Link>
+        <Link href="/terms" className="hover:text-ink-900 dark:hover:text-ink-100">Terms</Link>
         <span className="ml-auto">Data is collected from public homepages only.</span>
       </div>
     </footer>

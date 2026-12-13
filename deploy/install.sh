@@ -78,6 +78,11 @@ EM_AGENT_BINARY=$PREFIX/bin/em-agent
 EM_RESULTS_RETENTION_DAYS=30
 # Public site, checked by emctl preflight (empty: no public site)
 EM_LENS_URL=${LENS_DOMAIN:+https://$LENS_DOMAIN}
+# Sign-in with Google / GitHub on the public site (docs/deploy.md); empty = off
+EM_GOOGLE_CLIENT_ID=
+EM_GOOGLE_CLIENT_SECRET=
+EM_GITHUB_CLIENT_ID=
+EM_GITHUB_CLIENT_SECRET=
 # S3 (defaults: bucket remotionlambda-datasets-web, region us-east-2)
 EM_S3_ACCESS_KEY=
 EM_S3_SECRET_KEY=

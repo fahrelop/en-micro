@@ -90,7 +90,10 @@ export const Me = z.object({
   plan: Plan,
   api_key: z.object({ prefix: z.string(), created_at: z.string(), last_used_at: z.string().nullable() }).nullable().optional(),
   usage: Usage.optional(),
+  login_methods: z.array(z.string()).optional(), // "password", "google", "github"
 });
+
+export const Providers = z.object({ providers: z.array(z.string()) });
 
 export const UserBody = z.object({ user: User });
 export const HostBody = z.object({ asset: Asset });

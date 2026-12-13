@@ -11,3 +11,7 @@ export const signup = (email: string, password: string) => api("/auth/signup", {
 export const login = (email: string, password: string) => api("/auth/login", { method: "POST", body: { email, password }, schema: S.UserBody });
 export const logout = () => api<void>("/auth/logout", { method: "POST", body: {} });
 export const rotateKey = () => api("/auth/apikey", { method: "POST", body: {}, schema: S.NewKey });
+export const getProviders = () => api("/auth/providers", { schema: S.Providers });
+/** Full-page navigation target that starts a Google or GitHub sign-in. */
+export const providerStartURL = (provider: string, next?: string | null) =>
+  `/api/lens/v1/auth/${provider}/start${next ? `?next=${encodeURIComponent(next)}` : ""}`;

@@ -78,6 +78,8 @@ func run(log *slog.Logger) error {
 		AgentSHA:     agentSHA,
 		TrustProxy:   os.Getenv("EM_TRUST_PROXY") == "1",
 		SecureCookie: os.Getenv("EM_SECURE_COOKIE") != "0",
+		LensURL:      os.Getenv("EM_LENS_URL"),
+		OAuth:        oauthFromEnv(),
 	}
 	if srv.AdminAllow, err = api.ParseCIDRs(os.Getenv("EM_ADMIN_ALLOW_CIDRS")); err != nil {
 		return fmt.Errorf("EM_ADMIN_ALLOW_CIDRS: %w", err)
@@ -154,4 +156,18 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// oauthFromEnv enables Google and GitHub sign-in on the public site when both
+// the client id and secret are set (EM_GOOGLE_CLIENT_ID/SECRET,
+// EM_GITHUB_CLIENT_ID/SECRET). They also need EM_LENS_URL for the callbacks.
+func oauthFromEnv() map[string]*api.OAuthProvider {
+	m := map[string]*api.OAuthProvider{}
+	if id, sec := os.Getenv("EM_GOOGLE_CLIENT_ID"), os.Getenv("EM_GOOGLE_CLIENT_SECRET"); id != "" && sec != "" {
+		m["google"] = api.GoogleProvider(id, sec)
+	}
+	if id, sec := os.Getenv("EM_GITHUB_CLIENT_ID"), os.Getenv("EM_GITHUB_CLIENT_SECRET"); id != "" && sec != "" {
+		m["github"] = api.GitHubProvider(id, sec)
+	}
+	return m
 }

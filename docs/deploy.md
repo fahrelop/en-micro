@@ -82,6 +82,28 @@ Monitoring: `GET /metrics` (Prometheus text, `Authorization: Bearer $EM_ADMIN_AP
 | `EM_LENS_URL` | | public site URL (`https://en-micro.online`), checked by `emctl preflight` |
 | `EM_RESULTS_RETENTION_DAYS` | | default `30`: raw results older than this are pruned hourly (counters and the WordPress inventory are kept); `0` keeps everything |
 
+## Sign-in with Google and GitHub (public site)
+
+Optional; without it the site offers email and password only. Both need `EM_LENS_URL` set.
+
+1. **Google**: Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID →
+   *Web application*. Authorized redirect URI: `https://en-micro.online/api/lens/v1/auth/google/callback`.
+   On the OAuth consent screen use the scopes `openid` and `email` only, the home page
+   `https://en-micro.online`, privacy policy `https://en-micro.online/privacy` and terms
+   `https://en-micro.online/terms`, then publish the app (no Google review is needed for these scopes).
+2. **GitHub**: Settings → Developer settings → OAuth Apps → New OAuth App. Homepage
+   `https://en-micro.online`, callback `https://en-micro.online/api/lens/v1/auth/github/callback`.
+3. Put the IDs and secrets in `/etc/en-micro/controller.env` and restart the controller:
+   ```
+   EM_GOOGLE_CLIENT_ID=…            EM_GOOGLE_CLIENT_SECRET=…
+   EM_GITHUB_CLIENT_ID=…            EM_GITHUB_CLIENT_SECRET=…
+   ```
+   `sudo systemctl restart em-controller`, then `emctl preflight` lists which providers are on. The
+   buttons appear on the site's login and sign-up pages by themselves.
+
+Read `/privacy` and `/terms` on the site before publishing the Google app: they describe what the
+system stores, but they are your legal text.
+
 ## DigitalOcean
 
 1. Create a token with droplet read/write, monitoring read and billing read scopes.

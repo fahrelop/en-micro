@@ -52,6 +52,7 @@ type lensState struct {
 	calls    *loginLimiter // requests per hour, keyed by ip: or user:
 	signups  *loginLimiter // signups per IP per hour
 	logins   *loginLimiter // failed logins per minute
+	pending  pendingLogins // Google/GitHub sign-ins in progress
 	ovMu     sync.Mutex
 	ovAt     time.Time
 	overview store.Overview
@@ -91,6 +92,9 @@ func (s *Server) lensRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/lens/v1/auth/logout", s.lensLogout)
 	mux.HandleFunc("GET /api/lens/v1/auth/me", s.lensMe)
 	mux.HandleFunc("POST /api/lens/v1/auth/apikey", s.lensRotateKey)
+	mux.HandleFunc("GET /api/lens/v1/auth/providers", s.lensProviders)
+	mux.HandleFunc("GET /api/lens/v1/auth/{provider}/start", s.oauthStart)
+	mux.HandleFunc("GET /api/lens/v1/auth/{provider}/callback", s.oauthCallback)
 	mux.HandleFunc("/api/lens/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, 404, "not_found", "no such route") })
 }
 
@@ -396,7 +400,12 @@ func (s *Server) lensMe(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"user": u, "plan": planFor(u), "api_key": key, "usage": usage})
+	methods, err := s.Store.LensLoginMethods(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"user": u, "plan": planFor(u), "api_key": key, "usage": usage, "login_methods": methods})
 }
 
 // lensRotateKey needs the browser session: an API key cannot mint keys.

@@ -39,7 +39,9 @@ type Server struct {
 	AgentSHA     func() string // its checksum
 	TrustProxy   bool          // honor X-Forwarded-For for agent IPs
 	SecureCookie bool
-	AdminAllow   []netip.Prefix // optional source allowlist for /api/v1 (EM_ADMIN_ALLOW_CIDRS)
+	AdminAllow   []netip.Prefix            // optional source allowlist for /api/v1 (EM_ADMIN_ALLOW_CIDRS)
+	LensURL      string                    // public site URL (EM_LENS_URL); sign-in callbacks are built from it
+	OAuth        map[string]*OAuthProvider // configured sign-in providers by name (google, github)
 	loginOnce    sync.Once
 	logins       *loginLimiter
 	metOnce      sync.Once

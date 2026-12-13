@@ -107,15 +107,15 @@ func (s *Store) SetLensDisabled(ctx context.Context, email string, disabled bool
 // LensLogin checks a password and opens a session.
 func (s *Store) LensLogin(ctx context.Context, email, password string, ttl time.Duration) (string, LensUser, error) {
 	var u LensUser
-	var hash string
+	var hash *string // NULL for accounts that sign in with Google or GitHub only
 	var disabled bool
 	err := s.Pool.QueryRow(ctx, `SELECT id,email,plan,created_at,password_hash,disabled FROM lens_users WHERE email=$1`,
 		strings.ToLower(strings.TrimSpace(email))).Scan(&u.ID, &u.Email, &u.Plan, &u.CreatedAt, &hash, &disabled)
-	if err != nil {
+	if err != nil || hash == nil {
 		bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
 		return "", LensUser{}, ErrNotFound
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil || disabled {
+	if bcrypt.CompareHashAndPassword([]byte(*hash), []byte(password)) != nil || disabled {
 		return "", LensUser{}, ErrNotFound
 	}
 	tok := RandomToken()
